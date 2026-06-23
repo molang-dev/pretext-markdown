@@ -1,0 +1,77 @@
+.ptmic {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  background-color: var(--ptmic-color, currentColor);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.ptmic.ptmic-arrow-down {
+  -webkit-mask-image: url('/icons/arrow-down.svg');
+  mask-image: url('/icons/arrow-down.svg');
+}
+
+.ptmic.ptmic-arrow-up {
+  -webkit-mask-image: url('/icons/arrow-up.svg');
+  mask-image: url('/icons/arrow-up.svg');
+}
+
+.ptmic.ptmic-case-sensitive {
+  -webkit-mask-image: url('/icons/case-sensitive.svg');
+  mask-image: url('/icons/case-sensitive.svg');
+}
+
+.ptmic.ptmic-chevron-down {
+  -webkit-mask-image: url('/icons/chevron-down.svg');
+  mask-image: url('/icons/chevron-down.svg');
+}
+
+.ptmic.ptmic-close {
+  -webkit-mask-image: url('/icons/close.svg');
+  mask-image: url('/icons/close.svg');
+}
+
+.ptmic.ptmic-preserve-case {
+  -webkit-mask-image: url('/icons/preserve-case.svg');
+  mask-image: url('/icons/preserve-case.svg');
+}
+
+.ptmic.ptmic-regex {
+  -webkit-mask-image: url('/icons/regex.svg');
+  mask-image: url('/icons/regex.svg');
+}
+
+.ptmic.ptmic-replace-all {
+  -webkit-mask-image: url('/icons/replace-all.svg');
+  mask-image: url('/icons/replace-all.svg');
+}
+
+.ptmic.ptmic-replace {
+  -webkit-mask-image: url('/icons/replace.svg');
+  mask-image: url('/icons/replace.svg');
+}
+
+.ptmic.ptmic-text-size {
+  -webkit-mask-image: url('/icons/text-size.svg');
+  mask-image: url('/icons/text-size.svg');
+}
+
+.ptmic.ptmic-whole-word {
+  -webkit-mask-image: url('/icons/whole-word.svg');
+  mask-image: url('/icons/whole-word.svg');
+}
+
+.ptmic.ptmic-word-wrap {
+  -webkit-mask-image: url('/icons/word-wrap.svg');
+  mask-image: url('/icons/word-wrap.svg');
+}
