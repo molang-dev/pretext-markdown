@@ -11,6 +11,7 @@ export interface SearchState {
   regexError: string | null
   showReplace: boolean
   replaceQuery: string
+  preserveCase: boolean
 }
 
 export interface SearchActions {
@@ -21,6 +22,7 @@ export interface SearchActions {
   setCaseSensitive(v: boolean): void
   setWholeWord(v: boolean): void
   setUseRegex(v: boolean): void
+  setPreserveCase(v: boolean): void
   toggleReplace(): void
   setReplaceQuery(q: string): void
   replace(): void
@@ -45,6 +47,7 @@ export const INITIAL_SEARCH_STATE: SearchState = {
   regexError: null,
   showReplace: false,
   replaceQuery: '',
+  preserveCase: false,
 }
 
 export function searchLayouts(

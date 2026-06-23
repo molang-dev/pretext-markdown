@@ -30,6 +30,7 @@ export interface PretextCoreHandle {
   setSearchUseRegex(v: boolean): void
   toggleReplace(): void
   setReplaceQuery(q: string): void
+  setPreserveCase(v: boolean): void
   replace(): void
   replaceAll(): void
 }

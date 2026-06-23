@@ -80,6 +80,7 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
       setSearchUseRegex: () => {},
       toggleReplace: () => {},
       setReplaceQuery: () => {},
+      setPreserveCase: () => {},
       replace: () => {},
       replaceAll: () => {},
     }, [])

@@ -138,6 +138,7 @@ export class PretextCore {
       setSearchUseRegex: (v: boolean) => this.setSearchUseRegex(v),
       toggleReplace: () => this.toggleReplace(),
       setReplaceQuery: (q: string) => this.setReplaceQuery(q),
+      setPreserveCase: (v: boolean) => this.setPreserveCase(v),
       replace: () => this.replace(),
       replaceAll: () => this.replaceAll(),
     }
@@ -780,6 +781,11 @@ export class PretextCore {
     this.notifySearchState()
   }
 
+  setPreserveCase(v: boolean): void {
+    this.searchState = { ...this.searchState, preserveCase: v }
+    this.notifySearchState()
+  }
+
   // Markdown is read-only: replace is not supported
   replace(): void {}
   replaceAll(): void {}
@@ -826,6 +832,7 @@ export class PretextCore {
       setUseRegex: (v: boolean) => this.setSearchUseRegex(v),
       toggleReplace: () => this.toggleReplace(),
       setReplaceQuery: (q: string) => this.setReplaceQuery(q),
+      setPreserveCase: (v: boolean) => this.setPreserveCase(v),
       replace: () => this.replace(),
       replaceAll: () => this.replaceAll(),
     }
