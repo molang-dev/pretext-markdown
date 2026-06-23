@@ -6,7 +6,7 @@ and renders only what is visible — large documents scroll smoothly.
 
 | Layer | Technology |
 |---|---|
-| Text layout | Canvas 2D API via offscreen `<canvas>` measurement |
+| Text layout engine | [@chenglou/pretext](https://github.com/chenglou/pretext) Pure JavaScript/TypeScript library for multiline text measurement |
 | Parsing | [marked](https://marked.js.org/) Lexer → `MarkdownBlock[]` |
 | Rendering | Canvas 2D — only visible sections are drawn |
 | Code highlighting | [Shiki](https://shiki.style/) with JavaScript regex engine (no WASM) |
