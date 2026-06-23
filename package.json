@@ -1,0 +1,35 @@
+{
+  "name": "pretext-markdown",
+  "version": "0.2.2",
+  "private": false,
+  "description": "High-performance Canvas-virtualized markdown preview for large documents based @chenglou/pretext",
+  "license": "MIT",
+  "keywords": [
+    "markdown",
+    "parser",
+    "editor",
+    "pretext",
+    "syntax",
+    "highlighting"
+  ],
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "canvas-img": "^0.3.2",
+    "marked": "^15.0.0",
+    "shiki": "^4.2.0"
+  },
+  "peerDependencies": {
+    "react": ">=19.0.0",
+    "react-dom": ">=19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "^5.9.3"
+  }
+}
