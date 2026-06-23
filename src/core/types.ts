@@ -1,5 +1,8 @@
 import type { MarkdownBlock } from './parser'
 import type { PretextBinding } from './binding'
+import type { SearchState, SearchActions } from './search'
+
+export type { SearchState, SearchActions } from './search'
 
 export interface ContextMenuItem {
   label: string
@@ -17,6 +20,12 @@ export interface PretextCoreHandle {
   getVisibleBlocks(): { from: number; to: number }
   showBlocks(from: number): void
   updateBlock(idx: number, newBlock: MarkdownBlock): void
+  openSearch(query?: string): void
+  closeSearch(): void
+  setSearchQuery(q: string): void
+  searchNext(): void
+  searchPrev(): void
+  setSearchCaseSensitive(v: boolean): void
 }
 
 export interface PretextCoreOptions {
@@ -28,4 +37,5 @@ export interface PretextCoreOptions {
   binding?: PretextBinding
   active?: boolean
   contextMenuItems?: (builtins: ContextMenuBuiltins) => ContextMenuItem[]
+  onSearchStateChange?: (state: SearchState, actions: SearchActions) => void
 }

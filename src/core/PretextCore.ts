@@ -14,6 +14,7 @@ import { renderMarkdown, type SelectionRange } from './renderer'
 import { tokenize } from './tokenizer'
 import type { TokenizedLine } from './tokenizer'
 import type { PretextCoreOptions, PretextCoreHandle, ContextMenuItem, ContextMenuBuiltins } from './types'
+import { searchLayouts, INITIAL_SEARCH_STATE, type SearchState, type MdSearchMatch } from './search'
 
 // Module-level cache: persists across mounts so second open is instant
 const globalTokenCache = new Map<string, TokenizedLine[]>()
@@ -98,6 +99,11 @@ export class PretextCore {
   // --- Drag state ---
   private dragAnchor: SectionLineCol | null = null
 
+  // --- Search state ---
+  private searchState: SearchState = { ...INITIAL_SEARCH_STATE }
+  private searchMatches: MdSearchMatch[] = []
+  private onSearchStateChange: PretextCoreOptions['onSearchStateChange']
+
   // --- Imperative handle ---
   readonly handle: PretextCoreHandle
 
@@ -116,11 +122,18 @@ export class PretextCore {
 
     const oc = document.createElement('canvas')
     this.measureCtx = oc.getContext('2d')!
+    this.onSearchStateChange = options.onSearchStateChange
 
     this.handle = {
       getVisibleBlocks: () => this.getVisibleBlocks(),
       showBlocks: (from: number) => this.showBlocks(from),
       updateBlock: (idx: number, newBlock: MarkdownBlock) => this.updateBlock(idx, newBlock),
+      openSearch: (query?: string) => this.openSearch(query),
+      closeSearch: () => this.closeSearch(),
+      setSearchQuery: (q: string) => this.setSearchQuery(q),
+      searchNext: () => this.searchNext(),
+      searchPrev: () => this.searchPrev(),
+      setSearchCaseSensitive: (v: boolean) => this.setSearchCaseSensitive(v),
     }
 
     this.mount()
@@ -148,6 +161,7 @@ export class PretextCore {
     }
     if (opts.binding !== undefined) this.opts.binding = opts.binding
     if (opts.contextMenuItems !== undefined) this.opts.contextMenuItems = opts.contextMenuItems
+    if (opts.onSearchStateChange !== undefined) this.onSearchStateChange = opts.onSearchStateChange
 
     if (opts.value !== undefined || opts.fontSize !== undefined || opts.fontFamily !== undefined) {
       if (
@@ -440,7 +454,7 @@ export class PretextCore {
       canvas.height = h
     }
 
-    const { layouts, startYs, heights, baseOffset, firstDefinedIdx } = this.cache ?? {}
+    const { layouts, startYs, heights, baseOffset } = this.cache ?? {}
     if (!layouts) return
 
     const scrollTop = scrollPane.scrollTop
@@ -466,6 +480,8 @@ export class PretextCore {
       fontSize: this.opts.fontSize,
       fontFamily: this.opts.fontFamily,
       codeTokens: this.codeTokens,
+      searchHighlights: this.searchState.isOpen ? this.searchMatches : undefined,
+      searchCurrentIdx: this.searchState.currentIndex,
     })
   }
 
@@ -571,7 +587,18 @@ export class PretextCore {
   // =====================================================================
 
   private handleKeyDown = (e: KeyboardEvent): void => {
-    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'c') return
+    const ctrl = e.ctrlKey || e.metaKey
+    if (ctrl && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      this.openSearch()
+      return
+    }
+    if (e.key === 'Escape' && this.searchState.isOpen) {
+      e.preventDefault()
+      this.closeSearch()
+      return
+    }
+    if (!ctrl || e.key.toLowerCase() !== 'c') return
     const sel = this.selection
     if (!sel) return
     const text = extractSelectedText(this.cache.layouts, sel.anchor, sel.head)
@@ -673,6 +700,96 @@ export class PretextCore {
       this.menuEl.remove()
       this.menuEl = null
     }
+  }
+
+  // =====================================================================
+  // Search
+  // =====================================================================
+
+  openSearch(query?: string): void {
+    const q = query ?? this.searchState.query
+    this.searchState = { ...this.searchState, isOpen: true, query: q }
+    this.recomputeSearch()
+    this.notifySearchState()
+  }
+
+  closeSearch(): void {
+    this.searchState = { ...INITIAL_SEARCH_STATE }
+    this.searchMatches = []
+    this.repaint()
+    this.notifySearchState()
+  }
+
+  setSearchQuery(q: string): void {
+    this.searchState = { ...this.searchState, query: q }
+    this.recomputeSearch()
+    this.notifySearchState()
+  }
+
+  searchNext(): void {
+    const { matchCount, currentIndex } = this.searchState
+    if (matchCount === 0) return
+    const next = (currentIndex + 1) % matchCount
+    this.searchState = { ...this.searchState, currentIndex: next }
+    this.scrollToMatch(next)
+    this.repaint()
+    this.notifySearchState()
+  }
+
+  searchPrev(): void {
+    const { matchCount, currentIndex } = this.searchState
+    if (matchCount === 0) return
+    const prev = (currentIndex - 1 + matchCount) % matchCount
+    this.searchState = { ...this.searchState, currentIndex: prev }
+    this.scrollToMatch(prev)
+    this.repaint()
+    this.notifySearchState()
+  }
+
+  setSearchCaseSensitive(v: boolean): void {
+    this.searchState = { ...this.searchState, caseSensitive: v }
+    this.recomputeSearch()
+    this.notifySearchState()
+  }
+
+  private recomputeSearch(): void {
+    const { query, caseSensitive } = this.searchState
+    this.searchMatches = query ? searchLayouts(this.cache?.layouts ?? [], query, caseSensitive) : []
+    const matchCount = this.searchMatches.length
+    let currentIndex = matchCount > 0 ? Math.min(this.searchState.currentIndex, matchCount - 1) : -1
+    if (currentIndex < 0 && matchCount > 0) currentIndex = 0
+    this.searchState = { ...this.searchState, matchCount, currentIndex }
+    if (currentIndex >= 0) this.scrollToMatch(currentIndex)
+    this.repaint()
+  }
+
+  private scrollToMatch(idx: number): void {
+    const m = this.searchMatches[idx]
+    if (!m) return
+    const cache = this.cache
+    if (!cache) return
+    const si = m.sectionIdx
+    const sy = cache.startYs[si]
+    if (isNaN(sy)) return
+    const absY = sy + cache.baseOffset
+    const scrollTop = this.scrollPane.scrollTop
+    const viewH = this.scrollPane.clientHeight
+    if (absY < scrollTop || absY + (cache.heights[si] ?? 0) > scrollTop + viewH) {
+      this.pendingProgrammaticScrolls++
+      this.scrollPane.scrollTop = Math.max(0, absY - viewH / 4)
+    }
+  }
+
+  private notifySearchState(): void {
+    if (!this.onSearchStateChange) return
+    const actions = {
+      setQuery: (q: string) => this.setSearchQuery(q),
+      next: () => this.searchNext(),
+      prev: () => this.searchPrev(),
+      close: () => this.closeSearch(),
+      setCaseSensitive: (v: boolean) => this.setSearchCaseSensitive(v),
+    }
+    this.onSearchStateChange(this.searchState, actions)
   }
 
   // =====================================================================

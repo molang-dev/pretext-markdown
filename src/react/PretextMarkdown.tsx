@@ -1,10 +1,10 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, type CSSProperties } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type CSSProperties } from 'react'
 import { PretextCore } from '../core/PretextCore'
 import { PretextBinding } from '../core/binding'
-import { type MarkdownBlock } from '../core/parser'
-import type { ContextMenuItem, ContextMenuBuiltins, PretextCoreHandle } from '../core/types'
+import type { ContextMenuItem, ContextMenuBuiltins, PretextCoreHandle, SearchState, SearchActions } from '../core/types'
+import { SearchBar } from './SearchBar'
 
-export type { ContextMenuItem, ContextMenuBuiltins }
+export type { ContextMenuItem, ContextMenuBuiltins, SearchState, SearchActions }
 
 export interface PretextMarkdownProps {
   value: string
@@ -15,17 +15,24 @@ export interface PretextMarkdownProps {
   binding?: PretextBinding
   active?: boolean
   contextMenuItems?: (builtins: ContextMenuBuiltins) => ContextMenuItem[]
+  renderSearchBar?: (state: SearchState, actions: SearchActions) => React.ReactNode
 }
 
 export type PretextMarkdownHandle = PretextCoreHandle
 
 export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdownProps>(
   function PretextMarkdown(props: PretextMarkdownProps, ref): React.JSX.Element {
-    const { value, fontSize, fontFamily, className, style, binding, active, contextMenuItems } = props
+    const { value, fontSize, fontFamily, className, style, binding, active, contextMenuItems, renderSearchBar } = props
     const hostRef = useRef<HTMLDivElement>(null)
     const coreRef = useRef<PretextCore | null>(null)
     const propsRef = useRef(props)
     propsRef.current = props
+
+    const [searchSnapshot, setSearchSnapshot] = useState<{ state: SearchState; actions: SearchActions } | null>(null)
+
+    const onSearchStateChange = useCallback((state: SearchState, actions: SearchActions) => {
+      setSearchSnapshot(state.isOpen ? { state, actions } : null)
+    }, [])
 
     const styleString = useCallback((): string => {
       const s = style
@@ -52,6 +59,7 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
         binding,
         active,
         contextMenuItems,
+        onSearchStateChange,
       })
       coreRef.current = core
       return () => { core.destroy(); coreRef.current = null }
@@ -62,6 +70,12 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
       getVisibleBlocks: () => ({ from: 0, to: 0 }),
       showBlocks: () => {},
       updateBlock: () => {},
+      openSearch: () => {},
+      closeSearch: () => {},
+      setSearchQuery: () => {},
+      searchNext: () => {},
+      searchPrev: () => {},
+      setSearchCaseSensitive: () => {},
     }, [])
 
     // REVIEW: useEffect used because props must be synced to PretextCore imperatively
@@ -75,9 +89,21 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
         binding,
         active,
         contextMenuItems,
+        onSearchStateChange,
       })
-    }, [value, fontSize, fontFamily, className, styleString, binding, active, contextMenuItems])
+    }, [value, fontSize, fontFamily, className, styleString, binding, active, contextMenuItems, onSearchStateChange])
 
-    return <div ref={hostRef} style={{ height: '100%', width: '100%' }} />
+    const searchNode = searchSnapshot
+      ? (renderSearchBar
+          ? renderSearchBar(searchSnapshot.state, searchSnapshot.actions)
+          : <SearchBar state={searchSnapshot.state} actions={searchSnapshot.actions} />)
+      : null
+
+    return (
+      <div style={{ position: 'relative', height: '100%', width: '100%' }}>
+        <div ref={hostRef} style={{ height: '100%', width: '100%' }} />
+        {searchNode}
+      </div>
+    )
   },
 )

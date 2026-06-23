@@ -81,6 +81,7 @@ export function Preview({ content }: { content: string }) {
 | `binding` | `PretextBinding` | — | Shared binding for scroll sync |
 | `active` | `boolean` | `false` | When true, scrolls to binding position on mount/change |
 | `contextMenuItems` | `(builtins) => ContextMenuItem[]` | — | Custom right-click menu items |
+| `renderSearchBar` | `(state: SearchState, actions: SearchActions) => ReactNode` | — | Override the default search bar UI |
 | `ref` | `Ref<PretextMarkdownHandle>` | — | Imperative handle |
 
 ### Imperative Handle
@@ -96,7 +97,33 @@ mdRef.current?.showBlocks(3)
 
 // Re-layout a single section after inline edit
 mdRef.current?.updateBlock(3, updatedBlock)
+
+// Search
+mdRef.current?.openSearch('keyword')
+mdRef.current?.searchNext()
+mdRef.current?.closeSearch()
 ```
+
+### Search (React)
+
+Press `Ctrl/Cmd+F` to open search, `Escape` to close. The default UI is a floating bar in the top-right corner.
+
+**Custom search UI via `renderSearchBar`:**
+
+```tsx
+import type { SearchState, SearchActions } from 'pretext-markdown/react'
+
+<PretextMarkdown
+  value={content}
+  renderSearchBar={(state: SearchState, actions: SearchActions) => (
+    <MySearchBar state={state} actions={actions} />
+  )}
+/>
+```
+
+`SearchState` fields: `isOpen` · `query` · `caseSensitive` · `matchCount` · `currentIndex`
+
+`SearchActions` methods: `setQuery(q)` · `next()` · `prev()` · `setCaseSensitive(v)` · `close()`
 
 ### Editor↔Preview Scroll Sync (React)
 
@@ -263,6 +290,18 @@ core.updateOptions({ value: '# New Content' })
 const { from, to } = core.handle.getVisibleBlocks()
 core.handle.showBlocks(5)
 core.handle.updateBlock(3, updatedBlock)
+
+// Search — register callback before opening
+const core = new PretextCore(host, {
+  value: '# Hello',
+  onSearchStateChange: (state, actions) => {
+    // state: SearchState — render your own search UI
+    // actions: SearchActions — call to control search
+  },
+})
+core.handle.openSearch('keyword')
+core.handle.searchNext()
+core.handle.closeSearch()
 
 // Clean up
 core.destroy()

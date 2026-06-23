@@ -1,5 +1,6 @@
 import type { SectionLayout, LayoutLine, LayoutRun, SpanStyle, SectionLineCol } from './layout'
 import type { TokenizedLine } from './tokenizer'
+import type { MdSearchMatch } from './search'
 import 'canvas-img'
 
 export type { TokenizedLine }
@@ -15,6 +16,8 @@ const BQ_BAR = '#4a9eff'
 const BQ_FG = '#9ca3af'
 const HR_COLOR = 'rgba(255,255,255,0.12)'
 const SELECTION_BG = '#264f78'
+const SEARCH_MATCH_BG = 'rgba(220,200,60,0.28)'
+const SEARCH_CURRENT_BG = 'rgba(255,140,0,0.5)'
 const UNDERLINE_COLOR = 'rgba(255,255,255,0.12)'
 const INLINE_CODE_BG = 'rgba(255,255,255,0.08)'
 const INLINE_CODE_FG = '#ce9178'
@@ -131,6 +134,8 @@ function renderSectionBlock(
   fontSize: number,
   fontFamily: string,
   codeTokens: (TokenizedLine[] | undefined)[] | undefined,
+  searchHighlights: MdSearchMatch[] | undefined,
+  searchCurrentIdx: number,
 ): void {
   const block = section.layoutBlock
 
@@ -221,6 +226,19 @@ function renderSectionBlock(
     const ly = line.y + dy
     if (ly + line.lh < 0 || ly > h) continue
 
+    // Search match highlights (drawn under selection)
+    if (searchHighlights) {
+      for (let mi = 0; mi < searchHighlights.length; mi++) {
+        const m = searchHighlights[mi]
+        if (m.sectionIdx !== sectionIdx || m.lineIdx !== li) continue
+        const [sx, ex] = lineSelXRange(line, m.colStart, m.colEnd)
+        if (ex > sx) {
+          ctx.fillStyle = mi === searchCurrentIdx ? SEARCH_CURRENT_BG : SEARCH_MATCH_BG
+          ctx.fillRect(sx, ly, ex - sx, line.lh)
+        }
+      }
+    }
+
     if (inSel && selStart && selEnd) {
       const isStartSec = sectionIdx === selStart.sectionIdx
       const isEndSec = sectionIdx === selEnd.sectionIdx
@@ -265,8 +283,10 @@ export function renderMarkdown(params: {
   fontSize: number
   fontFamily: string
   codeTokens?: (TokenizedLine[] | undefined)[]
+  searchHighlights?: MdSearchMatch[]
+  searchCurrentIdx?: number
 }): void {
-  const { canvas, sections, scrollTop, selection, fontSize, fontFamily, codeTokens } = params
+  const { canvas, sections, scrollTop, selection, fontSize, fontFamily, codeTokens, searchHighlights, searchCurrentIdx = -1 } = params
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
@@ -283,7 +303,7 @@ export function renderMarkdown(params: {
 
   for (const { layout, startY, sectionIdx } of sections) {
     const dy = startY - scrollTop
-    renderSectionBlock(ctx, layout, sectionIdx, dy, w, h, selStart, selEnd, fontSize, fontFamily, codeTokens)
+    renderSectionBlock(ctx, layout, sectionIdx, dy, w, h, selStart, selEnd, fontSize, fontFamily, codeTokens, searchHighlights, searchCurrentIdx)
   }
 
   ctx.restore()
