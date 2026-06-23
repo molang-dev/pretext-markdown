@@ -1,5 +1,3 @@
-import { useRef } from 'react'
-
 export class PretextBinding {
   private _sourceLine = 0
 
@@ -12,14 +10,4 @@ export class PretextBinding {
   getSourceLine(): number {
     return this._sourceLine
   }
-}
-
-/**
- * Create a stable PretextBinding shared between PretextEditor and PretextMarkdown.
- * Both components coordinate scroll position via source line number.
- */
-export function usePretextBinding(): PretextBinding {
-  const ref = useRef<PretextBinding | null>(null)
-  if (!ref.current) ref.current = new PretextBinding()
-  return ref.current
 }

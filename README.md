@@ -1,16 +1,14 @@
 # pretext-markdown
 
-High-performance Canvas-based Markdown preview for React, based on [pretext](https://chenglou.me/pretext). Parses Markdown into
-discrete sections, caches each section's layout independently, and renders only
-what is visible — so even large documents open instantly and scroll smoothly.
-
-## How it works
+High-performance Canvas-based Markdown preview — React, Vue, Angular, Svelte, and vanilla HTML5.
+Parses Markdown into discrete sections, caches each section's layout independently,
+and renders only what is visible — large documents scroll smoothly.
 
 | Layer | Technology |
 |---|---|
-| Text layout engine | [@chenglou/pretext](https://github.com/chenglou/pretext) Pure JavaScript/TypeScript library for multiline text measurement |
-| Parsing | [marked](https://marked.js.org/) Lexer — tokenizes to `MarkdownBlock[]` |
-| Rendering | Canvas 2D API — only visible sections are drawn each frame |
+| Text layout | Canvas 2D API via offscreen `<canvas>` measurement |
+| Parsing | [marked](https://marked.js.org/) Lexer → `MarkdownBlock[]` |
+| Rendering | Canvas 2D — only visible sections are drawn |
 | Code highlighting | [Shiki](https://shiki.style/) with JavaScript regex engine (no WASM) |
 
 ## Installation
@@ -19,196 +17,303 @@ what is visible — so even large documents open instantly and scroll smoothly.
 npm install pretext-markdown
 ```
 
-## Usage
+## Core API (`pretext-markdown`)
+
+The root entry exports framework-agnostic utilities usable from any environment:
+
+```ts
+import { parseMarkdown, PretextBinding } from 'pretext-markdown'
+import type { MarkdownBlock } from 'pretext-markdown'
+```
+
+### `parseMarkdown(src: string): MarkdownBlock[]`
+
+Parses Markdown source into blocks. Each block carries a `startLine` (source line number).
+
+### `MarkdownBlock`
+
+Variants: `heading` · `paragraph` · `code` · `blockquote` · `list` · `table` · `image` · `hr`
+
+### `PretextBinding`
+
+Simple object for editor↔preview scroll sync. Two components share one binding:
+
+```ts
+const binding = new PretextBinding()
+
+// Editor side — report top visible line on scroll
+binding.reportSourceLine(editorTopLine)
+
+// Preview side — read where to scroll when activated
+const line = binding.getSourceLine()
+```
+
+---
+
+## React
+
+Import from `pretext-markdown/react`:
 
 ```tsx
-import { useRef } from 'react'
-import { PretextMarkdown } from 'pretext-markdown'
-import type { PretextMarkdownHandle } from 'pretext-markdown'
+import { PretextMarkdown, usePretextBinding } from 'pretext-markdown/react'
+import type { PretextMarkdownHandle } from 'pretext-markdown/react'
 
 export function Preview({ content }: { content: string }) {
   const mdRef = useRef<PretextMarkdownHandle>(null)
 
   return (
     <div style={{ height: 600 }}>
-      <PretextMarkdown
-        ref={mdRef}
-        value={content}
-      />
+      <PretextMarkdown ref={mdRef} value={content} />
     </div>
   )
 }
 ```
 
-The component fills its parent — give the parent an explicit height.
-
-## Props
+### React Props
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `value` | `string` | — | Markdown source (controlled) |
 | `fontSize` | `number` | `14` | Body font size in px |
-| `fontFamily` | `string` | `'Menlo, Monaco, "Courier New", monospace'` | CSS font-family string |
+| `fontFamily` | `string` | `'Menlo, Monaco, "Courier New", monospace'` | CSS font-family |
 | `className` | `string` | — | Class on the scroll container |
 | `style` | `CSSProperties` | — | Inline style on the scroll container |
-| `ref` | `Ref<PretextMarkdownHandle>` | — | Imperative handle for scroll control |
+| `binding` | `PretextBinding` | — | Shared binding for scroll sync |
+| `active` | `boolean` | `false` | When true, scrolls to binding position on mount/change |
+| `contextMenuItems` | `(builtins) => ContextMenuItem[]` | — | Custom right-click menu items |
+| `ref` | `Ref<PretextMarkdownHandle>` | — | Imperative handle |
 
-## Imperative handle
-
-`PretextMarkdown` forwards a ref exposing section-level scroll control, designed
-for syncing scroll position when toggling between preview and edit modes:
+### Imperative Handle
 
 ```tsx
 const mdRef = useRef<PretextMarkdownHandle>(null)
 
-// Index of the section at the top of the viewport
-const topBlock = mdRef.current?.getTopBlock()
+// Get visible section range
+const { from, to } = mdRef.current?.getVisibleBlocks() ?? { from: 0, to: 0 }
 
-// Scroll to a specific section by index
-mdRef.current?.scrollToBlock(3)
+// Scroll to section by index
+mdRef.current?.showBlocks(3)
 
-// Replace one section's layout (e.g. after an in-place edit)
-mdRef.current?.updateBlock(3, newMarkdownBlock)
+// Re-layout a single section after inline edit
+mdRef.current?.updateBlock(3, updatedBlock)
 ```
 
-| Method | Returns | Description |
-|---|---|---|
-| `getTopBlock()` | `number` | Index of the `MarkdownBlock` at the top of the visible area |
-| `scrollToBlock(idx)` | `void` | Scroll the viewport so section `idx` appears at the top |
-| `updateBlock(idx, block)` | `void` | Re-layout a single section and update total height incrementally |
-
-## Exported utilities
+### Editor↔Preview Scroll Sync (React)
 
 ```tsx
-import { parseMarkdown } from 'pretext-markdown'
-import type { MarkdownBlock } from 'pretext-markdown'
+import { PretextBinding } from 'pretext-markdown'
 
-// Parse Markdown source into blocks
-const blocks = parseMarkdown(source)
+function EditorPreview({ content }: { content: string }) {
+  const binding = useRef(new PretextBinding()).current
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit')
+  const mdRef = useRef<PretextMarkdownHandle>(null)
 
-// Each block carries its starting source line
-// Useful for mapping editor cursor line → preview section index:
-const blockIdx = blocks.findLastIndex(b => b.startLine <= editorLine)
-```
-
-`MarkdownBlock` variants: `heading` · `paragraph` · `code` · `blockquote` ·
-`list-item` · `hr` — each tagged with `startLine: number`.
-
-## Performance architecture
-
-### Section model
-
-Every top-level Markdown construct is one **section**:
-
-| Markdown | Section kind |
-|---|---|
-| `# Heading` | `heading` (its own section, never merged with body) |
-| Normal paragraph | `paragraph` |
-| ` ```lang … ``` ` | `code` |
-| `> quote` | `blockquote` |
-| `- item` / `1. item` | `list-item` (one section per item) |
-| `---` | `hr` |
-
-Each section is laid out independently. Y coordinates inside a section are
-**relative to the section top** (start from 0), so cached layouts can be
-repositioned without recomputation when other sections change height.
-
-### Section cache
-
-```
-SectionCache {
-  layouts: (SectionLayout | null)[]   // null = not yet computed
-  heights:  number[]                  // actual height or fast estimate
-  startYs:  number[]                  // PV + cumulative prefix sums
-  totalHeight: number
-  gen:      number                    // generation counter
+  return (
+    <div>
+      <button onClick={() => setMode(m => m === 'edit' ? 'preview' : 'edit')}>Toggle</button>
+      {mode === 'edit' ? (
+        <Editor binding={binding} />
+      ) : (
+        <PretextMarkdown ref={mdRef} value={content} binding={binding} active />
+      )}
+    </div>
+  )
 }
 ```
 
-When a section is first laid out, `heights[i]` is updated from the estimate to
-the real value and `startYs` is recomputed from `i` onward in O(n − i). The
-scrollable div height (`totalHeight`) is set as React state, so the native
-scrollbar is always accurate even before all sections are laid out.
+---
 
-### Progressive rendering
+## Vue
 
-On mount (or when `value` changes), sections are laid out in batches using
-`requestIdleCallback`. Batch size is measured in **source lines** and follows a
-doubling schedule:
+Import from `pretext-markdown/vue`:
 
-```
-Batch 1  ≥  200 source lines → paint
-Batch 2  ≥  400 source lines → paint
-Batch 3  ≥  800 source lines → paint
-Batch 4  ≥ 1600 source lines → paint
-Batch 5+ ≥ 1600 source lines → paint  (cap at 1600)
-```
+```vue
+<script setup lang="ts">
+import { ref } from 'vue'
+import { PretextMarkdown, usePretextBinding } from 'pretext-markdown/vue'
+import type { PretextMarkdownHandle } from 'pretext-markdown/vue'
 
-Files with fewer than 200 total source lines are laid out in a single
-synchronous pass — no idle scheduling needed.
+const content = ref('# Hello World')
+const mdRef = ref<PretextMarkdownHandle>()
+</script>
 
-### Virtual rendering
-
-On every scroll event, `repaint()` iterates `startYs` to find sections that
-intersect `[scrollTop, scrollTop + viewHeight]`. Only those sections are passed
-to `renderMarkdown`. Sections outside the viewport are skipped entirely —
-layout cost is already paid and cached; drawing cost is O(visible sections).
-
-```
-totalHeight ──────────────── scrollable div height (native scrollbar)
-                   ┌──────── scrollTop
-    section 0      │
-    section 1      │  ← these sections are passed to renderMarkdown
-    section 2      │
-                   └──────── scrollTop + viewHeight
-    section 3      (skipped)
-    …
+<template>
+  <div style="height: 600px">
+    <PretextMarkdown ref="mdRef" :value="content" />
+  </div>
+</template>
 ```
 
-### Async safety: generation counter
+### Vue Props
 
-The progressive layout loop runs across multiple `requestIdleCallback` ticks.
-If the document changes mid-flight (file switch, `value` prop update), the
-generation counter `gen` is incremented. Each idle callback captures `gen` at
-dispatch time:
+| Prop | Type | Default |
+|---|---|---|
+| `value` | `string` | required |
+| `fontSize` | `number` | `14` |
+| `fontFamily` | `string` | `'Menlo, Monaco, "Courier New", monospace'` |
+| `className` | `string` | `''` |
+| `style` | `string` | `''` |
+| `binding` | `PretextBinding \| null` | `null` |
+| `active` | `boolean` | `false` |
+
+The imperative handle is exposed via `defineExpose` — access via template ref.
+
+---
+
+## Angular
+
+Import from `pretext-markdown/angular`.
+
+Ensure `experimentalDecorators` is enabled in your `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "experimentalDecorators": true } }
+```
 
 ```typescript
-function layoutBatch() {
-  if (gen !== cache.gen) return   // stale — discard
-  …
-  requestIdleCallback(() => layoutBatch())
+import { Component, ViewChild } from '@angular/core'
+import { PretextMarkdownComponent } from 'pretext-markdown/angular'
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [PretextMarkdownComponent],
+  template: `
+    <div style="height:600px">
+      <pretext-markdown [value]="content" #md></pretext-markdown>
+    </div>
+  `,
+})
+export class AppComponent {
+  content = '# Hello World'
+  @ViewChild('md') mdRef!: PretextMarkdownComponent
+
+  scrollToTop() {
+    this.mdRef.showBlocks(0)
+  }
 }
 ```
 
-This prevents a slow layout pass for a previous document from writing into
-the cache of the current one.
+### Angular Inputs
 
-### Incremental update via `updateBlock`
+| Input | Type | Default |
+|---|---|---|
+| `value` | `string` | `''` |
+| `fontSize` | `number` | `14` |
+| `fontFamily` | `string` | `'Menlo, Monaco, "Courier New", monospace'` |
+| `className` | `string` | `''` |
+| `style` | `string` | `''` |
+| `binding` | `PretextBinding \| undefined` | — |
+| `active` | `boolean` | `false` |
 
-When the host knows exactly which section changed (e.g. the user edited one
-paragraph in the editor before switching to preview), it can call
-`updateBlock(idx, newBlock)` instead of changing `value`:
+---
 
-1. `layoutSingleBlock` re-computes only section `idx`.
-2. If its height changed, `startYs` is updated from `idx` onward.
-3. `totalHeight` state is updated so the scrollbar adjusts.
-4. `repaint()` is called synchronously.
+## Svelte
 
-All other sections' cached layouts remain untouched.
+Import from `pretext-markdown/svelte`:
 
-### Mode-switch scroll sync
+```svelte
+<script lang="ts">
+  import PretextMarkdown from 'pretext-markdown/svelte'
+  import type { MarkdownBlock } from 'pretext-markdown'
 
-`parseMarkdown` and `MarkdownBlock` are exported so the host layer can maintain
-a source-line → section-index mapping without parsing twice:
+  let content = $state('# Hello World')
+  let mdRef = $state<{ getVisibleBlocks(): { from: number; to: number }; showBlocks(n: number): void; updateBlock(i: number, b: MarkdownBlock): void } | null>(null)
+</script>
 
-```tsx
-// editor line → preview section
-const blocks = parseMarkdown(currentContent)
-const blockIdx = blocks.findLastIndex(b => b.startLine <= editorTopLine)
-mdRef.current?.scrollToBlock(blockIdx)
-
-// preview section → editor line
-const topBlockIdx = mdRef.current?.getTopBlock() ?? 0
-const sourceLine = blocks[topBlockIdx]?.startLine ?? 0
-editorRef.current?.scrollToLine(sourceLine)
+<div style="height:600px">
+  <PretextMarkdown bind:this={mdRef} value={content} fontSize={15} />
+</div>
 ```
+
+### Svelte Props
+
+| Prop | Type | Default |
+|---|---|---|
+| `value` | `string` | `''` |
+| `fontSize` | `number` | `14` |
+| `fontFamily` | `string` | `'Menlo, Monaco, "Courier New", monospace'` |
+| `className` | `string` | `''` |
+| `style` | `string` | `''` |
+| `binding` | `PretextBinding \| null` | `null` |
+| `active` | `boolean` | `false` |
+
+Imperative methods are exposed as component exports — access by binding the component to a variable with `bind:this`.
+
+---
+
+## Vanilla HTML5
+
+Use `PretextCore` directly:
+
+```ts
+import { PretextCore } from 'pretext-markdown'
+
+const host = document.getElementById('md-preview')!
+const core = new PretextCore(host, {
+  value: '# Hello World',
+  fontSize: 14,
+  fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+})
+
+// Update content
+core.updateOptions({ value: '# New Content' })
+
+// Imperative methods
+const { from, to } = core.handle.getVisibleBlocks()
+core.handle.showBlocks(5)
+core.handle.updateBlock(3, updatedBlock)
+
+// Clean up
+core.destroy()
+```
+
+---
+
+## Migration from 0.2.x → 0.3.0
+
+React imports move from the root to a subpath:
+
+```diff
+- import { PretextMarkdown } from 'pretext-markdown'
++ import { PretextMarkdown } from 'pretext-markdown/react'
+- import { usePretextBinding } from 'pretext-markdown'
++ import { usePretextBinding } from 'pretext-markdown/react'
+```
+
+Core utilities still import from the root:
+
+```ts
+import { parseMarkdown, PretextBinding } from 'pretext-markdown' // unchanged
+```
+
+---
+
+## Performance Architecture
+
+Every top-level Markdown construct is one **section** (heading, paragraph, code block, etc.).
+Each section is laid out independently — Y coordinates inside a section are relative to
+section top (start from 0), so cached layouts can be repositioned without recomputation.
+
+### Progressive Layout
+
+On mount or content change, sections are laid out in batches using `requestIdleCallback`.
+Batch size doubles each tick from 200 → 400 → 800 → 1600 source lines. Files under
+200 total lines are laid out synchronously.
+
+### Virtual Rendering
+
+On scroll, only sections intersecting the viewport are drawn to the canvas.
+Non-visible sections cost nothing — their layout is already cached.
+
+### Generation Counter
+
+If content changes mid-layout, the generation counter `gen` is incremented.
+Each async callback captures `gen` at dispatch time and returns early if stale,
+preventing old layout passes from corrupting the current cache.
+
+### Incremental Update (`updateBlock`)
+
+When editing a single section, call `updateBlock(idx, newBlock)` instead of
+changing the whole `value`. Only that section is re-laid out, and if its height
+changed, subsequent section positions are updated incrementally.

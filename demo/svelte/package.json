@@ -1,0 +1,19 @@
+{
+  "name": "pretext-markdown-demo-svelte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "svelte-check && vite build"
+  },
+  "dependencies": {
+    "pretext-markdown": "file:../.."
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "svelte": "^5.0.0",
+    "svelte-check": "^4.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.3.0"
+  }
+}
