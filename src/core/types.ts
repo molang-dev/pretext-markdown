@@ -28,6 +28,10 @@ export interface PretextCoreHandle {
   setSearchCaseSensitive(v: boolean): void
   setSearchWholeWord(v: boolean): void
   setSearchUseRegex(v: boolean): void
+  toggleReplace(): void
+  setReplaceQuery(q: string): void
+  replace(): void
+  replaceAll(): void
 }
 
 export interface PretextCoreOptions {

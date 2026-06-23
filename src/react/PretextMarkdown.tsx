@@ -78,6 +78,10 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
       setSearchCaseSensitive: () => {},
       setSearchWholeWord: () => {},
       setSearchUseRegex: () => {},
+      toggleReplace: () => {},
+      setReplaceQuery: () => {},
+      replace: () => {},
+      replaceAll: () => {},
     }, [])
 
     // REVIEW: useEffect used because props must be synced to PretextCore imperatively
@@ -98,7 +102,7 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
     const searchNode = searchSnapshot
       ? (renderSearchBar
           ? renderSearchBar(searchSnapshot.state, searchSnapshot.actions)
-          : <SearchBar state={searchSnapshot.state} actions={searchSnapshot.actions} />)
+          : <SearchBar state={searchSnapshot.state} actions={searchSnapshot.actions} readOnly />)
       : null
 
     return (

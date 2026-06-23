@@ -136,6 +136,10 @@ export class PretextCore {
       setSearchCaseSensitive: (v: boolean) => this.setSearchCaseSensitive(v),
       setSearchWholeWord: (v: boolean) => this.setSearchWholeWord(v),
       setSearchUseRegex: (v: boolean) => this.setSearchUseRegex(v),
+      toggleReplace: () => this.toggleReplace(),
+      setReplaceQuery: (q: string) => this.setReplaceQuery(q),
+      replace: () => this.replace(),
+      replaceAll: () => this.replaceAll(),
     }
 
     this.mount()
@@ -766,6 +770,20 @@ export class PretextCore {
     this.notifySearchState()
   }
 
+  toggleReplace(): void {
+    this.searchState = { ...this.searchState, showReplace: !this.searchState.showReplace }
+    this.notifySearchState()
+  }
+
+  setReplaceQuery(q: string): void {
+    this.searchState = { ...this.searchState, replaceQuery: q }
+    this.notifySearchState()
+  }
+
+  // Markdown is read-only: replace is not supported
+  replace(): void {}
+  replaceAll(): void {}
+
   private recomputeSearch(): void {
     const { query, caseSensitive, wholeWord, useRegex } = this.searchState
     const { matches, regexError } = query
@@ -806,6 +824,10 @@ export class PretextCore {
       setCaseSensitive: (v: boolean) => this.setSearchCaseSensitive(v),
       setWholeWord: (v: boolean) => this.setSearchWholeWord(v),
       setUseRegex: (v: boolean) => this.setSearchUseRegex(v),
+      toggleReplace: () => this.toggleReplace(),
+      setReplaceQuery: (q: string) => this.setReplaceQuery(q),
+      replace: () => this.replace(),
+      replaceAll: () => this.replaceAll(),
     }
     this.onSearchStateChange(this.searchState, actions)
   }
