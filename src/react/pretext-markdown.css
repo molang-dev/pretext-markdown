@@ -1,0 +1,10 @@
+.ptmic-root {
+  position: relative;
+  height: 100%;
+  width: 100%;
+}
+
+.ptmic-host {
+  height: 100%;
+  width: 100%;
+}

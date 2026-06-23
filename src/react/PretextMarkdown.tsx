@@ -3,6 +3,7 @@ import { PretextCore } from '../core/PretextCore'
 import { PretextBinding } from '../core/binding'
 import type { ContextMenuItem, ContextMenuBuiltins, PretextCoreHandle, SearchState, SearchActions } from '../core/types'
 import { SearchBar } from './SearchBar'
+import './pretext-markdown.css'
 
 export type { ContextMenuItem, ContextMenuBuiltins, SearchState, SearchActions }
 
@@ -107,8 +108,8 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
       : null
 
     return (
-      <div style={{ position: 'relative', height: '100%', width: '100%' }}>
-        <div ref={hostRef} style={{ height: '100%', width: '100%' }} />
+      <div className="ptmic-root">
+        <div ref={hostRef} className="ptmic-host" />
         {searchNode}
       </div>
     )
