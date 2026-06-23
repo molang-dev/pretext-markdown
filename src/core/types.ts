@@ -26,6 +26,8 @@ export interface PretextCoreHandle {
   searchNext(): void
   searchPrev(): void
   setSearchCaseSensitive(v: boolean): void
+  setSearchWholeWord(v: boolean): void
+  setSearchUseRegex(v: boolean): void
 }
 
 export interface PretextCoreOptions {

@@ -76,6 +76,8 @@ export const PretextMarkdown = forwardRef<PretextMarkdownHandle, PretextMarkdown
       searchNext: () => {},
       searchPrev: () => {},
       setSearchCaseSensitive: () => {},
+      setSearchWholeWord: () => {},
+      setSearchUseRegex: () => {},
     }, [])
 
     // REVIEW: useEffect used because props must be synced to PretextCore imperatively

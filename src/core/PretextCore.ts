@@ -134,6 +134,8 @@ export class PretextCore {
       searchNext: () => this.searchNext(),
       searchPrev: () => this.searchPrev(),
       setSearchCaseSensitive: (v: boolean) => this.setSearchCaseSensitive(v),
+      setSearchWholeWord: (v: boolean) => this.setSearchWholeWord(v),
+      setSearchUseRegex: (v: boolean) => this.setSearchUseRegex(v),
     }
 
     this.mount()
@@ -752,13 +754,27 @@ export class PretextCore {
     this.notifySearchState()
   }
 
+  setSearchWholeWord(v: boolean): void {
+    this.searchState = { ...this.searchState, wholeWord: v }
+    this.recomputeSearch()
+    this.notifySearchState()
+  }
+
+  setSearchUseRegex(v: boolean): void {
+    this.searchState = { ...this.searchState, useRegex: v }
+    this.recomputeSearch()
+    this.notifySearchState()
+  }
+
   private recomputeSearch(): void {
-    const { query, caseSensitive } = this.searchState
-    this.searchMatches = query ? searchLayouts(this.cache?.layouts ?? [], query, caseSensitive) : []
-    const matchCount = this.searchMatches.length
-    let currentIndex = matchCount > 0 ? Math.min(this.searchState.currentIndex, matchCount - 1) : -1
-    if (currentIndex < 0 && matchCount > 0) currentIndex = 0
-    this.searchState = { ...this.searchState, matchCount, currentIndex }
+    const { query, caseSensitive, wholeWord, useRegex } = this.searchState
+    const { matches, regexError } = query
+      ? searchLayouts(this.cache?.layouts ?? [], query, caseSensitive, wholeWord, useRegex)
+      : { matches: [], regexError: null }
+    this.searchMatches = matches
+    const matchCount = matches.length
+    let currentIndex = matchCount > 0 ? Math.min(Math.max(this.searchState.currentIndex, 0), matchCount - 1) : -1
+    this.searchState = { ...this.searchState, matchCount, currentIndex, regexError }
     if (currentIndex >= 0) this.scrollToMatch(currentIndex)
     this.repaint()
   }
@@ -788,6 +804,8 @@ export class PretextCore {
       prev: () => this.searchPrev(),
       close: () => this.closeSearch(),
       setCaseSensitive: (v: boolean) => this.setSearchCaseSensitive(v),
+      setWholeWord: (v: boolean) => this.setSearchWholeWord(v),
+      setUseRegex: (v: boolean) => this.setSearchUseRegex(v),
     }
     this.onSearchStateChange(this.searchState, actions)
   }

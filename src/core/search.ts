@@ -3,9 +3,12 @@ import type { SectionLayout } from './layout'
 export interface SearchState {
   query: string
   caseSensitive: boolean
+  wholeWord: boolean
+  useRegex: boolean
   matchCount: number
   currentIndex: number  // 0-based; -1 when no matches or query empty
   isOpen: boolean
+  regexError: string | null
 }
 
 export interface SearchActions {
@@ -14,6 +17,8 @@ export interface SearchActions {
   prev(): void
   close(): void
   setCaseSensitive(v: boolean): void
+  setWholeWord(v: boolean): void
+  setUseRegex(v: boolean): void
 }
 
 export type MdSearchMatch = {
@@ -26,31 +31,51 @@ export type MdSearchMatch = {
 export const INITIAL_SEARCH_STATE: SearchState = {
   query: '',
   caseSensitive: false,
+  wholeWord: false,
+  useRegex: false,
   matchCount: 0,
   currentIndex: -1,
   isOpen: false,
+  regexError: null,
 }
 
 export function searchLayouts(
   layouts: (SectionLayout | null)[],
   query: string,
   caseSensitive: boolean,
-): MdSearchMatch[] {
-  if (!query) return []
-  const needle = caseSensitive ? query : query.toLowerCase()
+  wholeWord: boolean,
+  useRegex: boolean,
+): { matches: MdSearchMatch[]; regexError: string | null } {
+  if (!query) return { matches: [], regexError: null }
+
+  let pattern: RegExp
+  try {
+    const flags = caseSensitive ? 'g' : 'gi'
+    if (useRegex) {
+      const src = wholeWord ? `(?<![\\w])(?:${query})(?![\\w])` : query
+      pattern = new RegExp(src, flags)
+    } else {
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const src = wholeWord ? `\\b${escaped}\\b` : escaped
+      pattern = new RegExp(src, flags)
+    }
+  } catch (e) {
+    return { matches: [], regexError: (e as Error).message }
+  }
+
   const results: MdSearchMatch[] = []
   for (let si = 0; si < layouts.length; si++) {
     const layout = layouts[si]
     if (!layout) continue
     for (let li = 0; li < layout.lines.length; li++) {
-      const raw = layout.lines[li].plainText
-      const text = caseSensitive ? raw : raw.toLowerCase()
-      let idx = text.indexOf(needle)
-      while (idx !== -1) {
-        results.push({ sectionIdx: si, lineIdx: li, colStart: idx, colEnd: idx + query.length })
-        idx = text.indexOf(needle, idx + 1)
+      const text = layout.lines[li].plainText
+      pattern.lastIndex = 0
+      let m: RegExpExecArray | null
+      while ((m = pattern.exec(text)) !== null) {
+        if (m[0].length === 0) { pattern.lastIndex++; continue }
+        results.push({ sectionIdx: si, lineIdx: li, colStart: m.index, colEnd: m.index + m[0].length })
       }
     }
   }
-  return results
+  return { matches: results, regexError: null }
 }
