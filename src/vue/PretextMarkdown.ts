@@ -1,9 +1,12 @@
-import { defineComponent, h, ref, onMounted, onUnmounted, watch, type PropType } from 'vue'
+import { defineComponent, h, ref, reactive, onMounted, onUnmounted, watch, type PropType } from 'vue'
 import { PretextCore } from '../core/PretextCore'
-import type { PretextCoreHandle } from '../core/types'
+import type { PretextCoreHandle, SearchState, SearchActions } from '../core/types'
 import type { PretextBinding } from '../core/binding'
+import { SearchBar } from './SearchBar'
+import '../styles/pretext-markdown.css'
 
 export type { PretextCoreHandle as PretextMarkdownHandle }
+export type { SearchState, SearchActions }
 
 export const PretextMarkdown = defineComponent({
   name: 'PretextMarkdown',
@@ -21,6 +24,12 @@ export const PretextMarkdown = defineComponent({
     const hostRef = ref<HTMLElement>()
     let core: PretextCore | null = null
 
+    const searchSnapshot = ref<{ state: SearchState; actions: SearchActions } | null>(null)
+
+    function onSearchStateChange(state: SearchState, actions: SearchActions) {
+      searchSnapshot.value = state.isOpen ? { state, actions } : null
+    }
+
     onMounted(() => {
       if (!hostRef.value) return
       core = new PretextCore(hostRef.value, {
@@ -31,6 +40,7 @@ export const PretextMarkdown = defineComponent({
         style: props.style,
         binding: props.binding ?? undefined,
         active: props.active,
+        onSearchStateChange,
       })
     })
 
@@ -50,6 +60,7 @@ export const PretextMarkdown = defineComponent({
           style,
           binding: binding ?? undefined,
           active,
+          onSearchStateChange,
         })
       },
     )
@@ -58,8 +69,27 @@ export const PretextMarkdown = defineComponent({
       getVisibleBlocks: () => core?.handle.getVisibleBlocks() ?? { from: 0, to: 0 },
       showBlocks: (from: number) => core?.handle.showBlocks(from),
       updateBlock: (idx: number, block: Parameters<PretextCoreHandle['updateBlock']>[1]) => core?.handle.updateBlock(idx, block),
+      openSearch: (query?: string) => core?.handle.openSearch(query),
+      closeSearch: () => core?.handle.closeSearch(),
+      setSearchQuery: (q: string) => core?.handle.setSearchQuery(q),
+      searchNext: () => core?.handle.searchNext(),
+      searchPrev: () => core?.handle.searchPrev(),
+      setSearchCaseSensitive: (v: boolean) => core?.handle.setSearchCaseSensitive(v),
+      setSearchWholeWord: (v: boolean) => core?.handle.setSearchWholeWord(v),
+      setSearchUseRegex: (v: boolean) => core?.handle.setSearchUseRegex(v),
+      toggleReplace: () => core?.handle.toggleReplace(),
+      setReplaceQuery: (q: string) => core?.handle.setReplaceQuery(q),
+      setPreserveCase: (v: boolean) => core?.handle.setPreserveCase(v),
+      replace: () => core?.handle.replace(),
+      replaceAll: () => core?.handle.replaceAll(),
     } as PretextCoreHandle)
 
-    return () => h('div', { ref: hostRef, style: { height: '100%', width: '100%' } })
+    return () => {
+      const sb = searchSnapshot.value
+      return h('div', { class: 'ptmic-root' }, [
+        h('div', { ref: hostRef, class: 'ptmic-host' }),
+        sb && h(SearchBar, { state: sb.state, actions: sb.actions, readOnly: false }),
+      ])
+    }
   },
 })

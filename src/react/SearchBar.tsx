@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { SearchState, SearchActions } from '../core/search'
 import '../icons/icons.css'
-import './search-bar.css'
+import '../styles/search-bar.css'
 
 interface SearchBarProps {
   state: SearchState
@@ -51,6 +51,11 @@ export function SearchBar({ state, actions, readOnly }: SearchBarProps) {
   if (!state.isOpen) return null
 
   const handleFindKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault(); e.stopPropagation()
+      findRef.current?.select()
+      return
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase()
       if (k === 'c') { e.preventDefault(); actions.setCaseSensitive(!state.caseSensitive); return }
@@ -68,6 +73,11 @@ export function SearchBar({ state, actions, readOnly }: SearchBarProps) {
   }
 
   const handleReplaceKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault(); e.stopPropagation()
+      findRef.current?.select()
+      return
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase()
       if (k === 'c') { e.preventDefault(); actions.setCaseSensitive(!state.caseSensitive); return }

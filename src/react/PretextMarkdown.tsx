@@ -3,7 +3,7 @@ import { PretextCore } from '../core/PretextCore'
 import { PretextBinding } from '../core/binding'
 import type { ContextMenuItem, ContextMenuBuiltins, PretextCoreHandle, SearchState, SearchActions } from '../core/types'
 import { SearchBar } from './SearchBar'
-import './pretext-markdown.css'
+import '../styles/pretext-markdown.css'
 
 export type { ContextMenuItem, ContextMenuBuiltins, SearchState, SearchActions }
 

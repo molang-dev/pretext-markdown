@@ -1,4 +1,7 @@
-import { PretextCore } from 'pretext-markdown'
+import { PretextCore, VanillaSearchBar } from 'pretext-markdown'
+import 'pretext-markdown/styles/pretext-markdown.css'
+import 'pretext-markdown/icons/icons.css'
+import 'pretext-markdown/styles/search-bar.css'
 
 const SAMPLE = `# pretext-markdown
 
@@ -56,18 +59,27 @@ textarea.value = SAMPLE
 textarea.style.cssText = 'flex:1;padding:20px;background:#1e1e1e;color:#d4d4d4;border:none;font-family:Menlo,Monaco,monospace;font-size:14px;resize:none;outline:none;display:none'
 app.appendChild(textarea)
 
-// Preview container
+// Preview root
+const root = document.createElement('div')
+root.className = 'ptmic-root'
+root.style.cssText = 'flex:1;overflow:hidden'
+app.appendChild(root)
+
 const previewHost = document.createElement('div')
-previewHost.style.cssText = 'flex:1;overflow:hidden'
-app.appendChild(previewHost)
+previewHost.className = 'ptmic-host'
+root.appendChild(previewHost)
 
 app.style.cssText = 'display:flex;flex-direction:column;height:100vh'
+
+// Search bar
+const searchBar = new VanillaSearchBar(root)
 
 // Create PretextCore
 const core = new PretextCore(previewHost, {
   value: SAMPLE,
   fontSize: 15,
   fontFamily: 'system-ui, sans-serif',
+  onSearchStateChange: (state, actions) => searchBar.update(state, actions),
 })
 
 // Toggle edit/preview

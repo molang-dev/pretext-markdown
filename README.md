@@ -22,8 +22,8 @@ npm install pretext-markdown
 The root entry exports framework-agnostic utilities usable from any environment:
 
 ```ts
-import { parseMarkdown, PretextBinding } from 'pretext-markdown'
-import type { MarkdownBlock } from 'pretext-markdown'
+import { parseMarkdown, PretextBinding, searchLayouts, VanillaSearchBar } from 'pretext-markdown'
+import type { MarkdownBlock, MdSearchMatch, SearchState, SearchActions } from 'pretext-markdown'
 ```
 
 ### `parseMarkdown(src: string): MarkdownBlock[]`
@@ -46,6 +46,19 @@ binding.reportSourceLine(editorTopLine)
 
 // Preview side — read where to scroll when activated
 const line = binding.getSourceLine()
+```
+
+### `searchLayouts(layouts, query, caseSensitive, wholeWord, useRegex)`
+
+Searches through section layouts and returns `{ matches: MdSearchMatch[], regexError: string | null }`. Used to build custom search UIs on top of the engine.
+
+### `VanillaSearchBar`
+
+A zero-dependency DOM-based search bar. Mount it inside a container, then call `.update(state, actions)` from the `onSearchStateChange` callback. Imports require CSS:
+
+```ts
+import 'pretext-markdown/icons/icons.css'
+import 'pretext-markdown/styles/search-bar.css'
 ```
 
 ---
@@ -185,6 +198,25 @@ const mdRef = ref<PretextMarkdownHandle>()
 
 The imperative handle is exposed via `defineExpose` — access via template ref.
 
+### Search (Vue)
+
+Press `Ctrl/Cmd+F` to open search, `Escape` to close. The default `SearchBar` is rendered inside the component.
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue'
+import type { PretextMarkdownHandle, SearchState, SearchActions } from 'pretext-markdown/vue'
+
+const mdRef = ref<PretextMarkdownHandle>()
+
+function openSearch() {
+  mdRef.value?.openSearch('keyword')
+}
+</script>
+```
+
+`SearchState` / `SearchActions` types are re-exported from `pretext-markdown/vue`.
+
 ---
 
 ## Angular
@@ -233,6 +265,22 @@ export class AppComponent {
 | `binding` | `PretextBinding \| undefined` | — |
 | `active` | `boolean` | `false` |
 
+### Search (Angular)
+
+Press `Ctrl/Cmd+F` to open search. A `<pretext-search-bar>` is rendered inside the component.
+
+```typescript
+export class AppComponent {
+  @ViewChild('md') mdRef!: PretextMarkdownComponent
+
+  openSearch() {
+    this.mdRef.openSearch('keyword')
+  }
+}
+```
+
+The component exposes search methods: `openSearch(q?)`, `closeSearch()`, `searchNext()`, `searchPrev()`, `replace()`, `replaceAll()`, and setters for all toggles.
+
 ---
 
 ## Svelte
@@ -267,6 +315,24 @@ Import from `pretext-markdown/svelte`:
 
 Imperative methods are exposed as component exports — access by binding the component to a variable with `bind:this`.
 
+### Search (Svelte)
+
+Press `Ctrl/Cmd+F` to open search. A `<SearchBar>` is rendered inside the component automatically.
+
+```svelte
+<script lang="ts">
+  import PretextMarkdown from 'pretext-markdown/svelte'
+
+  let mdRef: { openSearch(q?: string): void; closeSearch(): void; searchNext(): void; searchPrev(): void; replace(): void; replaceAll(): void } | null = null
+
+  function openSearch() {
+    mdRef?.openSearch('keyword')
+  }
+</script>
+
+<PretextMarkdown bind:this={mdRef} value={content} />
+```
+
 ---
 
 ## Vanilla HTML5
@@ -274,13 +340,26 @@ Imperative methods are exposed as component exports — access by binding the co
 Use `PretextCore` directly:
 
 ```ts
-import { PretextCore } from 'pretext-markdown'
+import { PretextCore, VanillaSearchBar } from 'pretext-markdown'
+import 'pretext-markdown/styles/pretext-markdown.css'
+import 'pretext-markdown/styles/search-bar.css'
+import 'pretext-markdown/icons/icons.css'
 
-const host = document.getElementById('md-preview')!
+const root = document.getElementById('md-root')!
+root.classList.add('ptmic-root')
+
+const host = document.createElement('div')
+host.className = 'ptmic-host'
+root.appendChild(host)
+
+// Search bar (renders as overlay inside root)
+const searchBar = new VanillaSearchBar(root)
+
 const core = new PretextCore(host, {
   value: '# Hello World',
   fontSize: 14,
   fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+  onSearchStateChange: (state, actions) => searchBar.update(state, actions),
 })
 
 // Update content
@@ -290,21 +369,11 @@ core.updateOptions({ value: '# New Content' })
 const { from, to } = core.handle.getVisibleBlocks()
 core.handle.showBlocks(5)
 core.handle.updateBlock(3, updatedBlock)
-
-// Search — register callback before opening
-const core = new PretextCore(host, {
-  value: '# Hello',
-  onSearchStateChange: (state, actions) => {
-    // state: SearchState — render your own search UI
-    // actions: SearchActions — call to control search
-  },
-})
 core.handle.openSearch('keyword')
-core.handle.searchNext()
-core.handle.closeSearch()
 
 // Clean up
 core.destroy()
+searchBar.remove()
 ```
 
 ---
