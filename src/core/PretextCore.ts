@@ -623,7 +623,12 @@ export class PretextCore {
   }
 
   private buildMenuItems(): ContextMenuItem[] {
-    const hasSel = this.selection !== null
+    const sel = this.selection
+    const hasSel = sel !== null && !(
+      sel.anchor.sectionIdx === sel.head.sectionIdx &&
+      sel.anchor.line === sel.head.line &&
+      sel.anchor.col === sel.head.col
+    )
     const copyText = () => {
       const s = this.selection
       if (!s) return
