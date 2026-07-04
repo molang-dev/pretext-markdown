@@ -210,7 +210,8 @@ export class PretextCore {
     // Scroll pane
     this.scrollPane = document.createElement('div')
     this.scrollPane.className = this.opts.className
-    let styleCss = 'position:relative;overflow:auto;height:100%;width:100%;user-select:none'
+    this.scrollPane.tabIndex = -1
+    let styleCss = 'position:relative;overflow:auto;height:100%;width:100%;user-select:none;outline:none'
     if (this.opts.style) styleCss += ';' + this.opts.style
     this.scrollPane.style.cssText = styleCss
 
@@ -530,6 +531,7 @@ export class PretextCore {
 
   private handlePointerDown = (e: PointerEvent): void => {
     if (e.button !== 0) return
+    this.scrollPane.focus()
     const lc = this.ptrToSLC(e)
     this.dragAnchor = lc
     this.selection = { anchor: lc, head: lc }
@@ -554,7 +556,9 @@ export class PretextCore {
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     const ctrl = e.ctrlKey || e.metaKey
+    const hasFocus = document.activeElement === this.scrollPane
     if (ctrl && e.key.toLowerCase() === 'f') {
+      if (!hasFocus) return
       e.preventDefault()
       this.openSearch()
       return
@@ -564,7 +568,7 @@ export class PretextCore {
       this.closeSearch()
       return
     }
-    if (!ctrl || e.key.toLowerCase() !== 'c') return
+    if (!hasFocus || !ctrl || e.key.toLowerCase() !== 'c') return
     const sel = this.selection
     if (!sel) return
     const text = extractSelectedText(this.cache.layouts, sel.anchor, sel.head)
@@ -689,6 +693,7 @@ export class PretextCore {
     this.searchMatches = []
     this.repaint()
     this.notifySearchState()
+    this.scrollPane.focus()
   }
 
   setSearchQuery(q: string): void {
