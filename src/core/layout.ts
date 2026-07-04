@@ -16,6 +16,14 @@ export type LayoutRun = {
   style: SpanStyle
   x: number
   charX: number[]
+  color?: string
+}
+
+/** Token format returned by highlight function — compatible with shiki's ThemedToken. */
+export type HighlightToken = {
+  content: string
+  color?: string
+  fontStyle?: number   // shiki FontStyle: 1=italic, 2=bold, 4=underline
 }
 
 export type LayoutLine = {
@@ -302,6 +310,94 @@ function layoutCodeLines(
   return y
 }
 
+function fontStyleToSpanStyle(fs: number): SpanStyle {
+  if (fs <= 0) return 'normal'
+  if ((fs & 2) !== 0 && (fs & 1) !== 0) return 'bold-italic'
+  if ((fs & 2) !== 0) return 'bold'
+  if ((fs & 1) !== 0) return 'italic'
+  return 'normal'
+}
+
+// Mirrors shiki-canvas renderLine: measure per-token with actualBoundingBoxRight+Left
+function buildColoredCodeLines(
+  ctx: CanvasRenderingContext2D,
+  tokenLines: HighlightToken[][],
+  x0: number,
+  codeContentW: number,
+  fontSize: number,
+  codeLh: number,
+  lines: LayoutLine[],
+  startY: number,
+): number {
+  let y = startY
+
+  for (let sl = 0; sl < tokenLines.length; sl++) {
+    const lineTokens = tokenLines[sl]
+
+    // Expand tokens to per-character entries for wrapping
+    const chars: Array<{ ch: string; color: string; style: SpanStyle }> = []
+    for (const token of lineTokens) {
+      const style = fontStyleToSpanStyle(token.fontStyle ?? 0)
+      const color = token.color ?? ''
+      for (const ch of token.content) chars.push({ ch, color, style })
+    }
+
+    if (chars.length === 0) {
+      lines.push({ runs: [], plainText: '', lineIdx: lines.length, x0, y, lh: codeLh, sourceLine: sl, sourceColOffset: 0 })
+      y += codeLh
+      continue
+    }
+
+    let charStart = 0
+    while (charStart < chars.length) {
+      // Measure chars that fit in codeContentW using shiki-canvas measurement style
+      let charEnd = charStart
+      let segW = 0
+      while (charEnd < chars.length) {
+        ctx.font = spanFont(chars[charEnd].style, fontSize, 'monospace')
+        const m = ctx.measureText(chars[charEnd].ch)
+        const cw = Math.max(m.actualBoundingBoxRight + m.actualBoundingBoxLeft, m.width)
+        if (segW + cw > codeContentW && charEnd > charStart) break
+        segW += cw
+        charEnd++
+      }
+      if (charEnd === charStart) charEnd = charStart + 1
+
+      // Group consecutive same-color+style chars into LayoutRuns
+      const runs: LayoutRun[] = []
+      let plainText = ''
+      let xOff = x0
+      let i = charStart
+
+      while (i < charEnd) {
+        const runColor = chars[i].color
+        const runStyle = chars[i].style
+        let j = i
+        while (j < charEnd && chars[j].color === runColor && chars[j].style === runStyle) j++
+
+        const text = chars.slice(i, j).map(c => c.ch).join('')
+        ctx.font = spanFont(runStyle, fontSize, 'monospace')
+        const charX: number[] = []
+        for (const ch of text) {
+          charX.push(xOff)
+          const m = ctx.measureText(ch)
+          xOff += Math.max(m.actualBoundingBoxRight + m.actualBoundingBoxLeft, m.width)
+        }
+        charX.push(xOff)
+
+        runs.push({ text, style: runStyle, x: charX[0], charX, color: runColor || undefined })
+        plainText += text
+        i = j
+      }
+
+      lines.push({ runs, plainText, lineIdx: lines.length, x0, y, lh: codeLh, sourceLine: sl, sourceColOffset: charStart })
+      y += codeLh
+      charStart = charEnd
+    }
+  }
+  return y
+}
+
 /**
  * Layout a single Block. All Y coordinates in the result are relative
  * to the section top (start at 0).
@@ -312,6 +408,7 @@ export function layoutSingleBlock(
   canvasWidth: number,
   fontSize: number,
   fontFamily: string,
+  highlight?: (code: string, lang: string) => HighlightToken[][] | null,
 ): SectionLayout {
   const lh = Math.round(fontSize * 1.6)
   const contentW = canvasWidth - PH * 2
@@ -376,14 +473,21 @@ export function layoutSingleBlock(
     const bgY = y
     y += CODE_PAD
     const codeText = md0?.text ?? ''
+    const codeLang = md0?.lang ?? block.meta ?? ''
     const codeLh = Math.round(fontSize * 1.5)
     const codeX = PH + CODE_PAD
-    ctx.font = `${fontSize}px ${fontFamily}`
-    y = layoutCodeLines(ctx, codeText, codeX, contentW, codeLh, lines, y)
+    const codeContentW = contentW - CODE_PAD * 2
+    ctx.font = `${fontSize}px monospace`
+    const tokenLines = highlight?.(codeText, codeLang) ?? null
+    if (tokenLines) {
+      y = buildColoredCodeLines(ctx, tokenLines, codeX, codeContentW, fontSize, codeLh, lines, y)
+    } else {
+      y = layoutCodeLines(ctx, codeText, codeX, contentW, codeLh, lines, y)
+    }
     y += CODE_PAD
     const bgH = y - bgY
     y += GAP
-    layoutBlock = { kind: 'code', lines, y0: bgY, y1: y, bgX: PH, bgY, bgW: contentW, bgH, lang: md0?.lang ?? block.meta ?? '' }
+    layoutBlock = { kind: 'code', lines, y0: bgY, y1: y, bgX: PH, bgY, bgW: contentW, bgH, lang: codeLang }
 
   } else if (block.type === BlockType.Blockquote) {
     const x0 = PH + BQ_BAR_W + BQ_INDENT

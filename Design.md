@@ -32,6 +32,16 @@
 - **scrollPane made focusable**: `tabIndex="-1"` on the scroll container; clicking the canvas area transfers focus to it.
 - **Focus restored on search close**: closing the search bar (via Escape or ×) returns focus to the scroll container, keeping keyboard shortcuts immediately available.
 
+## Canvas syntax highlighting via shiki
+
+- **`highlight` option**: `PretextCoreOptions.highlight?: (code: string, lang: string) => HighlightToken[][] | null` — consumer provides a shiki-based (or any) tokenizer; returning `null` falls back to plain monospaced rendering.
+- **`HighlightToken` type**: exported from package root; compatible with shiki's `ThemedToken` (`content`, `color?`, `fontStyle?` bitmask).
+- **`buildColoredCodeLines`**: new layout path for highlighted code — expands tokens to per-character entries, groups consecutive same-color/style characters into `LayoutRun[]`, computes `charX` for selection/search support.
+- **Per-run color rendering**: `LayoutRun.color?` carries per-token fill color; renderer uses `run.color ?? fgColor` instead of a single block foreground.
+- **Monospace font consistency**: code block layout and rendering both use `'monospace'` font family, ensuring measurement and draw positions match regardless of the document's `fontFamily`.
+- **Vue wrapper `highlight` prop**: `PretextMarkdown` accepts and forwards `highlight` to `PretextCore`; watches for prop changes and triggers re-layout.
+- **Demo integration**: `demo/vue` initialises `getSingletonHighlighter` (shiki) on mount with `dark-plus` theme and common languages, passes the highlight function to `PretextMarkdown`.
+
 ## Double-click / triple-click selection
 
 - **Double-click selects a word**: clicks the word (or adjacent punctuation/space run) under the cursor using `\w`-boundary detection.

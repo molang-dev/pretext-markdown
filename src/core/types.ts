@@ -1,8 +1,10 @@
 import type { Block, BlockMakerPlugin } from 'blockmark'
 import type { PretextBinding } from './binding'
 import type { SearchState, SearchActions } from './search'
+import type { HighlightToken } from './layout'
 
 export type { SearchState, SearchActions } from './search'
+export type { HighlightToken } from './layout'
 
 export interface ContextMenuItem {
   label: string
@@ -44,6 +46,7 @@ export interface PretextCoreOptions {
   binding?: PretextBinding
   active?: boolean
   plugins?: BlockMakerPlugin[]
+  highlight?: (code: string, lang: string) => HighlightToken[][] | null
   contextMenuItems?: (builtins: ContextMenuBuiltins) => ContextMenuItem[]
   onSearchStateChange?: (state: SearchState, actions: SearchActions) => void
 }

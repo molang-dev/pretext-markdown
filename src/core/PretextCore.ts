@@ -16,6 +16,7 @@ import {
   PV,
   type SectionLayout,
   type SectionLineCol,
+  type HighlightToken,
 } from './layout'
 import { renderMarkdown, type SelectionRange } from './renderer'
 import type { PretextCoreOptions, PretextCoreHandle, ContextMenuItem, ContextMenuBuiltins } from './types'
@@ -76,6 +77,7 @@ export class PretextCore {
     binding: PretextBinding | undefined
     active: boolean
     plugins: BlockMakerPlugin[]
+    highlight: ((code: string, lang: string) => HighlightToken[][] | null) | undefined
     contextMenuItems: (builtins: ContextMenuBuiltins) => ContextMenuItem[]
   }
 
@@ -128,6 +130,7 @@ export class PretextCore {
       binding: options.binding,
       active: options.active ?? false,
       plugins: options.plugins ?? [],
+      highlight: options.highlight,
       contextMenuItems: options.contextMenuItems ?? (() => []),
     }
 
@@ -165,6 +168,7 @@ export class PretextCore {
     const prevValue = this.opts.value
     const prevFontSize = this.opts.fontSize
     const prevFontFamily = this.opts.fontFamily
+    const prevHighlight = this.opts.highlight
 
     if (opts.value !== undefined) this.opts.value = opts.value
     if (opts.fontSize !== undefined) this.opts.fontSize = opts.fontSize
@@ -179,14 +183,16 @@ export class PretextCore {
     }
     if (opts.binding !== undefined) this.opts.binding = opts.binding
     if (opts.plugins !== undefined) this.opts.plugins = opts.plugins
+    if ('highlight' in opts) this.opts.highlight = opts.highlight
     if (opts.contextMenuItems !== undefined) this.opts.contextMenuItems = opts.contextMenuItems
     if (opts.onSearchStateChange !== undefined) this.onSearchStateChange = opts.onSearchStateChange
 
-    if (opts.value !== undefined || opts.fontSize !== undefined || opts.fontFamily !== undefined) {
+    if (opts.value !== undefined || opts.fontSize !== undefined || opts.fontFamily !== undefined || 'highlight' in opts) {
       if (
         this.opts.value !== prevValue ||
         this.opts.fontSize !== prevFontSize ||
-        this.opts.fontFamily !== prevFontFamily
+        this.opts.fontFamily !== prevFontFamily ||
+        this.opts.highlight !== prevHighlight
       ) {
         this.startLayout()
       }
@@ -320,7 +326,7 @@ export class PretextCore {
       while (!phase1Done && phase1Idx < this.blocks.length) {
         const N = this.blocks.length
         const i = phase1Idx++
-        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
+        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily, this.opts.highlight)
         cache.layouts[i] = sl
         const oldH = cache.heights[i]
         cache.heights[i] = sl.height
@@ -344,7 +350,7 @@ export class PretextCore {
       // Phase 2: reverse from anchor - 1 down to 0
       while (phase2Idx >= 0) {
         const i = phase2Idx--
-        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
+        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily, this.opts.highlight)
         cache.layouts[i] = sl
         cache.heights[i] = sl.height
         cache.startYs[i] = cache.startYs[i + 1] - sl.height
@@ -909,7 +915,7 @@ export class PretextCore {
     if (isNaN(sy)) return
 
     this.blocks[idx] = newBlock
-    const sl = layoutSingleBlock(this.measureCtx, newBlock, this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
+    const sl = layoutSingleBlock(this.measureCtx, newBlock, this.canvasWidth, this.opts.fontSize, this.opts.fontFamily, this.opts.highlight)
     cache.layouts[idx] = sl
     const oldH = cache.heights[idx]
     cache.heights[idx] = sl.height

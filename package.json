@@ -46,7 +46,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "blockmark": "^1.0.0",
+    "blockmark": "^1.0.1",
     "canvas-img": "^0.3.2"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 import { defineComponent, h, ref, reactive, onMounted, onUnmounted, watch, type PropType } from 'vue'
 import { PretextCore } from '../core/PretextCore'
-import type { PretextCoreHandle, SearchState, SearchActions } from '../core/types'
+import type { PretextCoreHandle, SearchState, SearchActions, HighlightToken } from '../core/types'
 import type { PretextBinding } from '../core/binding'
 import { SearchBar } from './SearchBar'
 import '../styles/pretext-markdown.css'
@@ -18,6 +18,7 @@ export const PretextMarkdown = defineComponent({
     style: { type: String, default: '' },
     binding: { type: Object as PropType<PretextBinding | null>, default: null },
     active: { type: Boolean, default: false },
+    highlight: { type: Function as PropType<(code: string, lang: string) => HighlightToken[][] | null>, default: undefined },
   },
   emits: {},
   setup(props, { expose }) {
@@ -40,6 +41,7 @@ export const PretextMarkdown = defineComponent({
         style: props.style,
         binding: props.binding ?? undefined,
         active: props.active,
+        highlight: props.highlight,
         onSearchStateChange,
       })
     })
@@ -50,8 +52,8 @@ export const PretextMarkdown = defineComponent({
     })
 
     watch(
-      () => [props.value, props.fontSize, props.fontFamily, props.className, props.style, props.binding, props.active] as const,
-      ([value, fontSize, fontFamily, className, style, binding, active]) => {
+      () => [props.value, props.fontSize, props.fontFamily, props.className, props.style, props.binding, props.active, props.highlight] as const,
+      ([value, fontSize, fontFamily, className, style, binding, active, highlight]) => {
         core?.updateOptions({
           value,
           fontSize,
@@ -60,6 +62,7 @@ export const PretextMarkdown = defineComponent({
           style,
           binding: binding ?? undefined,
           active,
+          highlight,
           onSearchStateChange,
         })
       },

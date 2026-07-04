@@ -85,7 +85,7 @@ function drawRun(
     ctx.fillRect(x0, textY - pad, x1 - x0, fontSize + pad * 2)
     ctx.fillStyle = INLINE_CODE_FG
   } else {
-    ctx.fillStyle = color
+    ctx.fillStyle = run.color ?? color
   }
   ctx.fillText(run.text, run.x, textY)
 }
@@ -246,7 +246,7 @@ function renderSectionBlock(
     ctx.textAlign = 'left'
 
     if (block.kind === 'code') {
-      for (const run of block.lines[li].runs) drawRun(ctx, run, textY, blockFontSize, fontFamily, fgColor)
+      for (const run of block.lines[li].runs) drawRun(ctx, run, textY, blockFontSize, 'monospace', fgColor)
     } else {
       for (const run of line.runs) drawRun(ctx, run, textY, blockFontSize, fontFamily, fgColor)
     }
