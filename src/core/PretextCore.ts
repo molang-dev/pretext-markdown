@@ -536,7 +536,7 @@ export class PretextCore {
     const layout = layouts[si]
     if (!layout || layout.lines.length === 0) return { sectionIdx: si, line: 0, col: 0 }
     const localPy = relY - (startYs[si] ?? 0)
-    const localLine = hitTestLineInSection(layout, localPy)
+    const localLine = hitTestLineInSection(layout, localPy, px)
     const line = layout.lines[localLine]
     return { sectionIdx: si, line: localLine, col: line ? hitTestCol(line, px) : 0 }
   }

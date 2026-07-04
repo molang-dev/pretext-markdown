@@ -379,18 +379,24 @@ export function hitTestSection(startYs: number[], py: number): number {
 }
 
 /** Find the local line index within a section for a relative y position. */
-export function hitTestLineInSection(section: SectionLayout, localPy: number): number {
+export function hitTestLineInSection(section: SectionLayout, localPy: number, px: number): number {
   const lines = section.lines
   if (lines.length === 0) return 0
+  let best = -1
   for (let i = 0; i < lines.length; i++) {
-    if (localPy >= lines[i].y && localPy < lines[i].y + lines[i].lh) return i
+    if (localPy >= lines[i].y && localPy < lines[i].y + lines[i].lh) {
+      // Among lines at the same y (table row cells), pick the one whose x0
+      // is the largest value still <= px (i.e. the cell the pointer is over).
+      if (best === -1 || (lines[i].x0 <= px && lines[i].x0 > lines[best].x0)) best = i
+    }
   }
-  let best = 0, bestDist = Infinity
+  if (best !== -1) return best
+  let fallback = 0, bestDist = Infinity
   for (let i = 0; i < lines.length; i++) {
     const dist = Math.abs(localPy - (lines[i].y + lines[i].lh / 2))
-    if (dist < bestDist) { bestDist = dist; best = i }
+    if (dist < bestDist) { bestDist = dist; fallback = i }
   }
-  return best
+  return fallback
 }
 
 export function hitTestCol(line: LayoutLine, px: number): number {
