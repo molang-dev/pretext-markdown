@@ -376,27 +376,6 @@ core.destroy()
 searchBar.remove()
 ```
 
----
-
-## Migration from 0.2.x → 0.3.0
-
-React imports move from the root to a subpath:
-
-```diff
-- import { PretextMarkdown } from 'pretext-markdown'
-+ import { PretextMarkdown } from 'pretext-markdown/react'
-- import { usePretextBinding } from 'pretext-markdown'
-+ import { usePretextBinding } from 'pretext-markdown/react'
-```
-
-Core utilities still import from the root:
-
-```ts
-import { parseMarkdown, PretextBinding } from 'pretext-markdown' // unchanged
-```
-
----
-
 ## Performance Architecture
 
 Every top-level Markdown construct is one **section** (heading, paragraph, code block, etc.).

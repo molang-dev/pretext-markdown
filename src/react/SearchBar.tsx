@@ -126,7 +126,7 @@ export function SearchBar({ state, actions, readOnly }: SearchBarProps) {
             onKeyDown={handleFindKeyDown}
             placeholder="Find"
             title={state.regexError ?? undefined}
-            className={`ptmic-sb-input ptmic-sb-find-input${noMatches ? ' ptmic-sb-input--no-matches' : ''}${hasError ? ' ptmic-sb-input--error' : ''}`}
+            className={`ptmic-sb-input ptmic-sb-find-input${hasError ? ' ptmic-sb-input--error' : ''}`}
           />
           <div className="ptmic-sb-toggles">
             <IconBtn title="Match Case (Alt+C)" active={state.caseSensitive}
@@ -174,13 +174,13 @@ export function SearchBar({ state, actions, readOnly }: SearchBarProps) {
               onKeyDown={handleReplaceKeyDown}
               placeholder="Replace"
               disabled={readOnly}
-              className={`ptmic-sb-input ptmic-sb-replace-input${noMatches ? ' ptmic-sb-input--no-matches' : ''}${readOnly ? ' ptmic-sb-input--readonly' : ''}`}
+              className={`ptmic-sb-input ptmic-sb-replace-input${readOnly ? ' ptmic-sb-input--readonly' : ''}`}
             />
             <div className="ptmic-sb-overlay">
               <IconBtn
                 title="Preserve Case (AB)"
                 active={state.preserveCase}
-                disabled={readOnly || state.useRegex}
+                disabled={readOnly}
                 onClick={() => actions.setPreserveCase(!state.preserveCase)}
               >
                 <span className="ptmic ptmic-preserve-case" />
