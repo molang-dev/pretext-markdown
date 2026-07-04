@@ -46,9 +46,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "canvas-img": "^0.3.2",
-    "marked": "^15.0.0",
-    "shiki": "^4.2.0"
+    "blockmark": "^1.0.0",
+    "canvas-img": "^0.3.2"
   },
   "devDependencies": {
     "@angular/core": "^17.3.0",

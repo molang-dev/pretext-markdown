@@ -11,13 +11,8 @@ import {
   type SectionLineCol,
 } from './layout'
 import { renderMarkdown, type SelectionRange } from './renderer'
-import { tokenize } from './tokenizer'
-import type { TokenizedLine } from './tokenizer'
 import type { PretextCoreOptions, PretextCoreHandle, ContextMenuItem, ContextMenuBuiltins } from './types'
 import { searchLayouts, INITIAL_SEARCH_STATE, type SearchState, type MdSearchMatch } from './search'
-
-// Module-level cache: persists across mounts so second open is instant
-const globalTokenCache = new Map<string, TokenizedLine[]>()
 
 const THRESHOLDS = [200, 400, 800, 1600]
 
@@ -80,13 +75,10 @@ export class PretextCore {
 
   // --- Derived from value ---
   private blocks: MarkdownBlock[] = []
-  private blockCodeIdxs: number[] = []
   private blockSourceLines: number[] = []
-  private codeBlocks: Extract<MarkdownBlock, { kind: 'code' }>[] = []
 
   // --- State ---
   private selection: SelectionRange | null = null
-  private codeTokens: (TokenizedLine[] | undefined)[] = []
   private pendingAnchor: { block: number; fraction: number } | null = null
   private pendingProgrammaticScrolls = 0
   private destroyed = false
@@ -274,15 +266,9 @@ export class PretextCore {
     if (this.blocks.length === 0) {
       this.setTotalHeight(0)
       this.selection = null
-      this.codeTokens = []
       this.repaint()
       return
     }
-
-    // Compute code block indices
-    let ci = 0
-    this.blockCodeIdxs = this.blocks.map(b => { const r = ci; if (b.kind === 'code') ci++; return r })
-    this.codeBlocks = this.blocks.filter((b): b is Extract<MarkdownBlock, { kind: 'code' }> => b.kind === 'code')
 
     // Compute source line counts (for batch sizing)
     this.blockSourceLines = this.blocks.map((b, i) => {
@@ -327,7 +313,6 @@ export class PretextCore {
     cache.totalHeight = cache.startYs[N - 1] + cache.heights[N - 1] + PV
     this.setTotalHeight(cache.totalHeight)
     this.selection = null
-    this.codeTokens = new Array(this.codeBlocks.length).fill(undefined)
 
     let phase1Idx = T
     let phase2Idx = T - 1
@@ -344,53 +329,29 @@ export class PretextCore {
       })
     }
 
-    const tokenizeBatch = async (cis: number[]) => {
-      for (const ci of cis) {
-        if (gen !== cache.gen || this.destroyed) return
-        const b = this.codeBlocks[ci]
-        if (!b?.lang) continue
-        const key = `${b.lang}::${b.text}`
-        let tokens = globalTokenCache.get(key)
-        if (!tokens) {
-          tokens = await tokenize(b.text, b.lang)
-          if (gen !== cache.gen || this.destroyed) return
-          globalTokenCache.set(key, tokens)
-        }
-        const tok = tokens
-        const current = this.codeTokens
-        if (current.length !== this.codeBlocks.length) return
-        const next = current.slice()
-        next[ci] = tok
-        this.codeTokens = next
-      }
-      this.repaint()
-    }
-
     const layoutBatch = () => {
       if (gen !== cache.gen || this.destroyed) return
       const threshold = THRESHOLDS[Math.min(thresholdIdx, THRESHOLDS.length - 1)]
       let batchLines = 0
-      const batchCis: number[] = []
       let scrollDelta = 0
 
       // Phase 1: forward from anchor
       while (!phase1Done && phase1Idx < N) {
         const i = phase1Idx++
-        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily, this.blockCodeIdxs[i])
+        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
         cache.layouts[i] = sl
         const oldH = cache.heights[i]
         cache.heights[i] = sl.height
         if (oldH !== sl.height) updatePhase1StartYs(cache, i)
         if (i === N - 1) phase1Done = true
         batchLines += this.blockSourceLines[i]
-        if (this.blocks[i].kind === 'code') batchCis.push(this.blockCodeIdxs[i])
         if (batchLines >= threshold) {
           thresholdIdx++
           cache.totalHeight = cache.baseOffset + cache.startYs[N - 1] + cache.heights[N - 1] + PV
           this.setTotalHeight(cache.totalHeight)
-          tokenizeBatch(batchCis).catch(() => {})
+          this.repaint()
           if (anchor) scheduleScrollRaf()
-          this.idleCallbackId = requestIdleCallback(() => layoutBatch())
+          this.idleCallbackId = requestIdleCallback(() => layoutBatch(), { timeout: 50 })
           return
         }
       }
@@ -400,7 +361,7 @@ export class PretextCore {
       // Phase 2: reverse from anchor - 1 down to 0
       while (phase2Idx >= 0) {
         const i = phase2Idx--
-        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily, this.blockCodeIdxs[i])
+        const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
         cache.layouts[i] = sl
         cache.heights[i] = sl.height
         cache.startYs[i] = cache.startYs[i + 1] - sl.height
@@ -409,7 +370,6 @@ export class PretextCore {
         cache.firstDefinedIdx = i
         scrollDelta += sl.height
         batchLines += this.blockSourceLines[i]
-        if (this.blocks[i].kind === 'code') batchCis.push(this.blockCodeIdxs[i])
         if (batchLines >= threshold) {
           thresholdIdx++
           if (scrollDelta > 0) {
@@ -417,8 +377,8 @@ export class PretextCore {
             this.scrollPane.scrollTop += scrollDelta
           }
           this.setTotalHeight(cache.totalHeight)
-          tokenizeBatch(batchCis).catch(() => {})
-          this.idleCallbackId = requestIdleCallback(() => layoutBatch())
+          this.repaint()
+          this.idleCallbackId = requestIdleCallback(() => layoutBatch(), { timeout: 50 })
           return
         }
       }
@@ -429,10 +389,10 @@ export class PretextCore {
         this.scrollPane.scrollTop += scrollDelta
       }
       this.setTotalHeight(cache.totalHeight)
-      tokenizeBatch(batchCis).catch(() => {})
+      this.repaint()
     }
 
-    this.idleCallbackId = requestIdleCallback(() => layoutBatch())
+    layoutBatch()
   }
 
   private updatePhase1StartYsShim(fromIdx: number): void {
@@ -486,7 +446,6 @@ export class PretextCore {
       selection: this.selection,
       fontSize: this.opts.fontSize,
       fontFamily: this.opts.fontFamily,
-      codeTokens: this.codeTokens,
       searchHighlights: this.searchState.isOpen ? this.searchMatches : undefined,
       searchCurrentIdx: this.searchState.currentIndex,
     })
@@ -875,7 +834,7 @@ export class PretextCore {
     const sy = cache.startYs[idx]
     if (isNaN(sy)) return
 
-    const sl = layoutSingleBlock(this.measureCtx, newBlock, this.canvasWidth, this.opts.fontSize, this.opts.fontFamily, this.blockCodeIdxs[idx])
+    const sl = layoutSingleBlock(this.measureCtx, newBlock, this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
     cache.layouts[idx] = sl
     const oldH = cache.heights[idx]
     cache.heights[idx] = sl.height

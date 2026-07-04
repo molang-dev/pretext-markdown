@@ -1,9 +1,7 @@
 import type { SectionLayout, LayoutLine, LayoutRun, SpanStyle, SectionLineCol } from './layout'
-import type { TokenizedLine } from './tokenizer'
 import type { MdSearchMatch } from './search'
 import 'canvas-img'
 
-export type { TokenizedLine }
 export type { SectionLineCol }
 export type SelectionRange = { anchor: SectionLineCol; head: SectionLineCol }
 
@@ -84,43 +82,6 @@ function drawRun(
   ctx.fillText(run.text, run.x, textY)
 }
 
-function drawCodeLineTokenized(
-  ctx: CanvasRenderingContext2D,
-  line: LayoutLine,
-  tokenLine: TokenizedLine,
-  textY: number,
-  fontSize: number,
-  fontFamily: string,
-  sourceColOffset: number,
-): void {
-  const run = line.runs[0]
-  if (!run) return
-  ctx.font = `${fontSize}px ${fontFamily}`
-  // srcOff tracks our position in the full source line; visOff tracks position in this visual segment
-  let srcOff = 0
-  let visOff = 0
-  for (const span of tokenLine) {
-    const spanEnd = srcOff + span.text.length
-    if (spanEnd <= sourceColOffset) {
-      // Entire span is before our visual segment — skip
-      srcOff = spanEnd
-      continue
-    }
-    // Portion of this span that falls inside our visual segment, clamped to remaining capacity
-    const segStart = Math.max(0, sourceColOffset - srcOff)
-    const remaining = run.text.length - visOff
-    const seg = span.text.slice(segStart, segStart + remaining)
-    if (seg.length > 0) {
-      const x = run.charX[visOff] ?? run.charX[run.charX.length - 1]
-      ctx.fillStyle = span.color
-      ctx.fillText(seg, x, textY)
-      visOff += seg.length
-    }
-    srcOff = spanEnd
-    if (visOff >= run.text.length) break
-  }
-}
-
 /** Render one section's layout block. dy = sectionStartY - scrollTop (canvas-relative offset). */
 function renderSectionBlock(
   ctx: CanvasRenderingContext2D,
@@ -133,7 +94,6 @@ function renderSectionBlock(
   selEnd: SectionLineCol | null,
   fontSize: number,
   fontFamily: string,
-  codeTokens: (TokenizedLine[] | undefined)[] | undefined,
   searchHighlights: MdSearchMatch[] | undefined,
   searchCurrentIdx: number,
 ): void {
@@ -261,14 +221,7 @@ function renderSectionBlock(
     ctx.textAlign = 'left'
 
     if (block.kind === 'code') {
-      const sl = line.sourceLine ?? li
-      const scOff = line.sourceColOffset ?? 0
-      const tokenLine = codeTokens?.[block.codeIdx]?.[sl]
-      if (tokenLine && tokenLine.length > 0) {
-        drawCodeLineTokenized(ctx, line, tokenLine, textY, blockFontSize, fontFamily, scOff)
-      } else {
-        for (const run of block.lines[li].runs) drawRun(ctx, run, textY, blockFontSize, fontFamily, fgColor)
-      }
+      for (const run of block.lines[li].runs) drawRun(ctx, run, textY, blockFontSize, fontFamily, fgColor)
     } else {
       for (const run of line.runs) drawRun(ctx, run, textY, blockFontSize, fontFamily, fgColor)
     }
@@ -282,11 +235,10 @@ export function renderMarkdown(params: {
   selection: SelectionRange | null
   fontSize: number
   fontFamily: string
-  codeTokens?: (TokenizedLine[] | undefined)[]
   searchHighlights?: MdSearchMatch[]
   searchCurrentIdx?: number
 }): void {
-  const { canvas, sections, scrollTop, selection, fontSize, fontFamily, codeTokens, searchHighlights, searchCurrentIdx = -1 } = params
+  const { canvas, sections, scrollTop, selection, fontSize, fontFamily, searchHighlights, searchCurrentIdx = -1 } = params
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
@@ -303,7 +255,7 @@ export function renderMarkdown(params: {
 
   for (const { layout, startY, sectionIdx } of sections) {
     const dy = startY - scrollTop
-    renderSectionBlock(ctx, layout, sectionIdx, dy, w, h, selStart, selEnd, fontSize, fontFamily, codeTokens, searchHighlights, searchCurrentIdx)
+    renderSectionBlock(ctx, layout, sectionIdx, dy, w, h, selStart, selEnd, fontSize, fontFamily, searchHighlights, searchCurrentIdx)
   }
 
   ctx.restore()

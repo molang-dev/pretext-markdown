@@ -23,7 +23,7 @@ export type LayoutLine = {
 export type LayoutBlock =
   | { kind: 'heading'; level: 1 | 2 | 3; lines: LayoutLine[]; y0: number; y1: number; underline?: { x: number; y: number; w: number } }
   | { kind: 'paragraph'; lines: LayoutLine[]; y0: number; y1: number }
-  | { kind: 'code'; lines: LayoutLine[]; y0: number; y1: number; bgX: number; bgY: number; bgW: number; bgH: number; lang: string; codeIdx: number }
+  | { kind: 'code'; lines: LayoutLine[]; y0: number; y1: number; bgX: number; bgY: number; bgW: number; bgH: number; lang: string }
   | { kind: 'blockquote'; lines: LayoutLine[]; y0: number; y1: number; barX: number; barY: number; barH: number }
   | { kind: 'list'; ordered: boolean; lines: LayoutLine[]; y0: number; y1: number; bullets: Array<{ text: string; x: number; y: number; lh: number }> }
   | { kind: 'table'; lines: LayoutLine[]; y0: number; y1: number; tableX: number; tableW: number; colXs: number[]; colWidth: number; rowYs: number[]; rowH: number; numCols: number }
@@ -172,7 +172,6 @@ function wrapSpans(
 /**
  * Layout a single MarkdownBlock. All Y coordinates in the result are relative
  * to the section top (start at 0). lineIdx in LayoutLines is local (0-based).
- * codeIdx is the position of this code block in the file's code block sequence.
  */
 export function layoutSingleBlock(
   ctx: CanvasRenderingContext2D,
@@ -180,7 +179,6 @@ export function layoutSingleBlock(
   canvasWidth: number,
   fontSize: number,
   fontFamily: string,
-  codeIdx: number,
 ): SectionLayout {
   const lh = Math.round(fontSize * 1.6)
   const contentW = canvasWidth - PH * 2
@@ -256,7 +254,7 @@ export function layoutSingleBlock(
     layoutBlock = {
       kind: 'code', lines, y0: bgY, y1: y,
       bgX: PH, bgY, bgW: contentW, bgH,
-      lang: block.lang, codeIdx,
+      lang: block.lang,
     }
 
   } else if (block.kind === 'blockquote') {
