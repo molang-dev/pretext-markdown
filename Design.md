@@ -18,3 +18,9 @@
 - **Ctrl+F scoped to component focus**: the search bar shortcut only fires when the pretext-markdown canvas area has focus; other components (e.g. `<textarea>`) handle their own Ctrl+F uninterrupted.
 - **scrollPane made focusable**: `tabIndex="-1"` on the scroll container; clicking the canvas area transfers focus to it.
 - **Focus restored on search close**: closing the search bar (via Escape or ×) returns focus to the scroll container, keeping keyboard shortcuts immediately available.
+
+## Double-click / triple-click selection
+
+- **Double-click selects a word**: clicks the word (or adjacent punctuation/space run) under the cursor using `\w`-boundary detection.
+- **Triple-click selects a line**: selects the entire layout line from col 0 to end.
+- Uses `click` event `detail` (1/2/3) rather than `pointerdown`, which does not reliably carry the consecutive-click count.

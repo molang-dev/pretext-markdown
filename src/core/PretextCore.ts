@@ -39,6 +39,16 @@ function updatePhase1StartYs(cache: SectionCache, fromIdx: number): void {
   cache.totalHeight = cache.baseOffset + y + PV
 }
 
+function wordBoundsAt(text: string, col: number): [number, number] {
+  const clampedCol = Math.min(col, Math.max(0, text.length - 1))
+  const isWord = (c: string) => /\w/.test(c)
+  const atWord = isWord(text[clampedCol] ?? '')
+  let s = clampedCol, e = clampedCol
+  while (s > 0 && isWord(text[s - 1]) === atWord) s--
+  while (e < text.length && isWord(text[e]) === atWord) e++
+  return [s, e]
+}
+
 function hitTestRange(startYs: number[], lo: number, hi: number, py: number): number {
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1
@@ -196,6 +206,7 @@ export class PretextCore {
     this.canvas?.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas?.removeEventListener('pointermove', this.handlePointerMove)
     this.canvas?.removeEventListener('pointerup', this.handlePointerUp)
+    this.canvas?.removeEventListener('click', this.handleClick)
     this.canvas?.removeEventListener('contextmenu', this.handleContextMenu)
     window.removeEventListener('keydown', this.handleKeyDown)
 
@@ -232,6 +243,7 @@ export class PretextCore {
     this.canvas.addEventListener('pointerdown', this.handlePointerDown)
     this.canvas.addEventListener('pointermove', this.handlePointerMove)
     this.canvas.addEventListener('pointerup', this.handlePointerUp)
+    this.canvas.addEventListener('click', this.handleClick)
     this.canvas.addEventListener('contextmenu', this.handleContextMenu)
     window.addEventListener('keydown', this.handleKeyDown)
 
@@ -509,7 +521,7 @@ export class PretextCore {
   // Pointer / Selection
   // =====================================================================
 
-  private ptrToSLC(e: PointerEvent): SectionLineCol {
+  private ptrToSLC(e: MouseEvent): SectionLineCol {
     const { scrollPane, canvas } = this
     const rect = canvas.getBoundingClientRect()
     const px = e.clientX - rect.left
@@ -538,6 +550,20 @@ export class PretextCore {
     ;(e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId)
     this.repaint()
     e.preventDefault()
+  }
+
+  private handleClick = (e: MouseEvent): void => {
+    if (e.detail < 2) return
+    const lc = this.ptrToSLC(e)
+    const plainText = this.cache?.layouts[lc.sectionIdx]?.lines[lc.line]?.plainText ?? ''
+    if (e.detail === 2) {
+      const [wordStart, wordEnd] = wordBoundsAt(plainText, lc.col)
+      this.selection = { anchor: { ...lc, col: wordStart }, head: { ...lc, col: wordEnd } }
+    } else {
+      this.selection = { anchor: { ...lc, col: 0 }, head: { ...lc, col: plainText.length } }
+    }
+    this.dragAnchor = null
+    this.repaint()
   }
 
   private handlePointerMove = (e: PointerEvent): void => {
