@@ -1,4 +1,4 @@
-import type { MarkdownBlock } from './parser'
+import type { Block, BlockMakerPlugin } from 'blockmark'
 import type { PretextBinding } from './binding'
 import type { SearchState, SearchActions } from './search'
 
@@ -19,7 +19,7 @@ export interface ContextMenuBuiltins {
 export interface PretextCoreHandle {
   getVisibleBlocks(): { from: number; to: number }
   showBlocks(from: number): void
-  updateBlock(idx: number, newBlock: MarkdownBlock): void
+  updateBlock(idx: number, newBlock: Block): void
   openSearch(query?: string): void
   closeSearch(): void
   setSearchQuery(q: string): void
@@ -43,6 +43,7 @@ export interface PretextCoreOptions {
   style?: string
   binding?: PretextBinding
   active?: boolean
+  plugins?: BlockMakerPlugin[]
   contextMenuItems?: (builtins: ContextMenuBuiltins) => ContextMenuItem[]
   onSearchStateChange?: (state: SearchState, actions: SearchActions) => void
 }

@@ -1,4 +1,11 @@
-import { parseMarkdown, type MarkdownBlock } from './parser'
+import {
+  BlockMaker,
+  blockMakerGFM,
+  blockMakerMath,
+  blockMakerFrontMatter,
+  type Block,
+  type BlockMakerPlugin,
+} from 'blockmark'
 import type { PretextBinding } from './binding'
 import {
   layoutSingleBlock,
@@ -68,6 +75,7 @@ export class PretextCore {
     style: string
     binding: PretextBinding | undefined
     active: boolean
+    plugins: BlockMakerPlugin[]
     contextMenuItems: (builtins: ContextMenuBuiltins) => ContextMenuItem[]
   }
 
@@ -83,8 +91,8 @@ export class PretextCore {
   private measureCtx: CanvasRenderingContext2D
   private canvasWidth = 0
 
-  // --- Derived from value ---
-  private blocks: MarkdownBlock[] = []
+  // --- Derived from parsing ---
+  private blocks: Block[] = []
   private blockSourceLines: number[] = []
 
   // --- State ---
@@ -119,6 +127,7 @@ export class PretextCore {
       style: options.style ?? '',
       binding: options.binding,
       active: options.active ?? false,
+      plugins: options.plugins ?? [],
       contextMenuItems: options.contextMenuItems ?? (() => []),
     }
 
@@ -129,7 +138,7 @@ export class PretextCore {
     this.handle = {
       getVisibleBlocks: () => this.getVisibleBlocks(),
       showBlocks: (from: number) => this.showBlocks(from),
-      updateBlock: (idx: number, newBlock: MarkdownBlock) => this.updateBlock(idx, newBlock),
+      updateBlock: (idx: number, newBlock: Block) => this.updateBlock(idx, newBlock),
       openSearch: (query?: string) => this.openSearch(query),
       closeSearch: () => this.closeSearch(),
       setSearchQuery: (q: string) => this.setSearchQuery(q),
@@ -169,6 +178,7 @@ export class PretextCore {
       if (opts.style) this.scrollPane.setAttribute('style', opts.style)
     }
     if (opts.binding !== undefined) this.opts.binding = opts.binding
+    if (opts.plugins !== undefined) this.opts.plugins = opts.plugins
     if (opts.contextMenuItems !== undefined) this.opts.contextMenuItems = opts.contextMenuItems
     if (opts.onSearchStateChange !== undefined) this.onSearchStateChange = opts.onSearchStateChange
 
@@ -218,7 +228,6 @@ export class PretextCore {
   // =====================================================================
 
   private mount(): void {
-    // Scroll pane
     this.scrollPane = document.createElement('div')
     this.scrollPane.className = this.opts.className
     this.scrollPane.tabIndex = -1
@@ -226,11 +235,9 @@ export class PretextCore {
     if (this.opts.style) styleCss += ';' + this.opts.style
     this.scrollPane.style.cssText = styleCss
 
-    // Spacer
     this.spacer = document.createElement('div')
     this.spacer.style.cssText = 'position:relative;height:0px'
 
-    // Canvas
     this.canvas = document.createElement('canvas')
     this.canvas.style.cssText = 'position:sticky;top:0;display:block;width:100%;cursor:text'
 
@@ -238,7 +245,6 @@ export class PretextCore {
     this.scrollPane.appendChild(this.spacer)
     this.host.appendChild(this.scrollPane)
 
-    // Event listeners
     this.scrollPane.addEventListener('scroll', this.handleScroll)
     this.canvas.addEventListener('pointerdown', this.handlePointerDown)
     this.canvas.addEventListener('pointermove', this.handlePointerMove)
@@ -247,15 +253,12 @@ export class PretextCore {
     this.canvas.addEventListener('contextmenu', this.handleContextMenu)
     window.addEventListener('keydown', this.handleKeyDown)
 
-    // ResizeObserver
     this.resizeObserver = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width ?? 0
       if (w > 0) {
         const hadWidth = this.canvasWidth > 0
         this.canvasWidth = w
         this.canvas.style.height = this.scrollPane.clientHeight + 'px'
-        // If this is the first time we get a non-zero width, startLayout()
-        // was skipped during mount because canvasWidth was 0.
         if (!hadWidth) {
           this.startLayout()
           return
@@ -275,60 +278,24 @@ export class PretextCore {
   private startLayout(): void {
     if (this.destroyed || this.canvasWidth === 0) return
 
-    this.blocks = parseMarkdown(this.opts.value)
-    if (this.blocks.length === 0) {
-      this.setTotalHeight(0)
-      this.selection = null
-      this.repaint()
-      return
-    }
+    if (this.idleCallbackId != null) { cancelIdleCallback(this.idleCallbackId); this.idleCallbackId = null }
+    if (this.animationFrameId != null) { cancelAnimationFrame(this.animationFrameId); this.animationFrameId = null }
+    this.selection = null
 
-    // Compute source line counts (for batch sizing)
-    this.blockSourceLines = this.blocks.map((b, i) => {
-      const next = this.blocks[i + 1]
-      if (next) return Math.max(1, next.startLine - b.startLine)
-      return Math.max(1, b.kind === 'code' ? b.text.split('\n').length : 1)
-    })
-
-    const cache: SectionCache = this.cache = {
-      layouts: [],
-      heights: [],
-      startYs: [],
-      totalHeight: 0,
-      gen: 0,
-      baseOffset: 0,
-      anchorBlock: 0,
-      anchorFraction: 0,
-      firstDefinedIdx: 0,
-    }
-
-    const gen = ++cache.gen
-    const N = this.blocks.length
-
-    // Consume pending anchor
     const anchor = this.pendingAnchor
     this.pendingAnchor = null
 
-    const T = anchor ? Math.min(anchor.block, N - 1) : 0
-    const f = anchor ? anchor.fraction : 0
+    const cache: SectionCache = this.cache = {
+      layouts: [], heights: [], startYs: [], totalHeight: 0,
+      gen: 0, baseOffset: 0, anchorBlock: 0, anchorFraction: 0, firstDefinedIdx: 0,
+    }
+    const gen = ++cache.gen
 
-    cache.layouts = this.blocks.map(() => null)
-    cache.heights = this.blocks.map(b => estimateSectionHeight(b, this.opts.fontSize))
-    cache.startYs = new Array(N).fill(NaN)
-    cache.baseOffset = 0
-    cache.anchorBlock = T
-    cache.anchorFraction = f
-    cache.firstDefinedIdx = T
+    this.blocks = []
+    this.blockSourceLines = []
 
-    // Phase 1 seed
-    cache.startYs[T] = PV
-    for (let i = T + 1; i < N; i++) cache.startYs[i] = cache.startYs[i - 1] + cache.heights[i - 1]
-    cache.totalHeight = cache.startYs[N - 1] + cache.heights[N - 1] + PV
-    this.setTotalHeight(cache.totalHeight)
-    this.selection = null
-
-    let phase1Idx = T
-    let phase2Idx = T - 1
+    let phase1Idx = 0
+    let phase2Idx = -1
     let phase1Done = false
     let thresholdIdx = 0
 
@@ -343,20 +310,21 @@ export class PretextCore {
     }
 
     const layoutBatch = () => {
+      this.idleCallbackId = null
       if (gen !== cache.gen || this.destroyed) return
       const threshold = THRESHOLDS[Math.min(thresholdIdx, THRESHOLDS.length - 1)]
       let batchLines = 0
       let scrollDelta = 0
 
       // Phase 1: forward from anchor
-      while (!phase1Done && phase1Idx < N) {
+      while (!phase1Done && phase1Idx < this.blocks.length) {
+        const N = this.blocks.length
         const i = phase1Idx++
         const sl = layoutSingleBlock(this.measureCtx, this.blocks[i], this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
         cache.layouts[i] = sl
         const oldH = cache.heights[i]
         cache.heights[i] = sl.height
         if (oldH !== sl.height) updatePhase1StartYs(cache, i)
-        if (i === N - 1) phase1Done = true
         batchLines += this.blockSourceLines[i]
         if (batchLines >= threshold) {
           thresholdIdx++
@@ -364,10 +332,12 @@ export class PretextCore {
           this.setTotalHeight(cache.totalHeight)
           this.repaint()
           if (anchor) scheduleScrollRaf()
-          this.idleCallbackId = requestIdleCallback(() => layoutBatch(), { timeout: 50 })
+          this.idleCallbackId = requestIdleCallback(layoutBatch, { timeout: 50 })
           return
         }
       }
+
+      if (!phase1Done && phase1Idx >= this.blocks.length) phase1Done = true
 
       if (phase1Done && anchor) scheduleScrollRaf()
 
@@ -391,7 +361,7 @@ export class PretextCore {
           }
           this.setTotalHeight(cache.totalHeight)
           this.repaint()
-          this.idleCallbackId = requestIdleCallback(() => layoutBatch(), { timeout: 50 })
+          this.idleCallbackId = requestIdleCallback(layoutBatch, { timeout: 50 })
           return
         }
       }
@@ -405,7 +375,82 @@ export class PretextCore {
       this.repaint()
     }
 
-    layoutBatch()
+    let bm: BlockMaker
+
+    const onChanged = (_changedBlocks: Block[], _isEnd: boolean) => {
+      if (gen !== cache.gen || this.destroyed) return
+      const allBlocks = bm.allBlocks()
+      const prevLen = this.blocks.length
+      const N = allBlocks.length
+
+      if (N === 0) {
+        this.setTotalHeight(0)
+        this.repaint()
+        return
+      }
+
+      this.blocks = allBlocks
+      this.blockSourceLines = allBlocks.map((b, i) => {
+        const next = allBlocks[i + 1]
+        return next ? Math.max(1, next.lineStart - b.lineStart) : Math.max(1, b.lineEnd - b.lineStart + 1)
+      })
+
+      if (prevLen === 0) {
+        // First batch: initialize cache
+        const T = anchor ? Math.min(anchor.block, N - 1) : 0
+        const f = anchor ? anchor.fraction : 0
+        cache.anchorBlock = T
+        cache.anchorFraction = f
+        cache.firstDefinedIdx = T
+        phase1Idx = T
+        phase2Idx = T - 1
+
+        cache.layouts = allBlocks.map(() => null)
+        cache.heights = allBlocks.map(b => estimateSectionHeight(b, this.opts.fontSize))
+        cache.startYs = new Array(N).fill(NaN)
+        cache.startYs[T] = PV
+        for (let i = T + 1; i < N; i++) cache.startYs[i] = cache.startYs[i - 1] + cache.heights[i - 1]
+        cache.totalHeight = cache.startYs[N - 1] + cache.heights[N - 1] + PV
+        this.setTotalHeight(cache.totalHeight)
+
+        layoutBatch()
+      } else if (N > prevLen) {
+        // Extend cache for newly arrived blocks
+        for (let i = prevLen; i < N; i++) {
+          cache.layouts.push(null)
+          const h = estimateSectionHeight(allBlocks[i], this.opts.fontSize)
+          cache.heights.push(h)
+          const prevStartY = cache.startYs[i - 1] ?? PV
+          cache.startYs.push(prevStartY + (cache.heights[i - 1] ?? 0))
+        }
+        cache.totalHeight = cache.baseOffset + cache.startYs[N - 1] + cache.heights[N - 1] + PV
+        this.setTotalHeight(cache.totalHeight)
+
+        if (phase1Done) {
+          phase1Done = false
+          phase1Idx = prevLen
+          if (this.idleCallbackId === null) layoutBatch()
+        }
+      }
+    }
+
+    bm = new BlockMaker({ indentedCode: false })
+      .use(blockMakerGFM)
+      .use(blockMakerMath)
+      .use(blockMakerFrontMatter)
+
+    for (const plugin of this.opts.plugins) {
+      bm = bm.use(plugin)
+    }
+
+    bm.changed(onChanged)
+    bm.parse(this.opts.value)
+
+    // Handle empty document
+    if (this.blocks.length === 0) {
+      this.setTotalHeight(0)
+      this.repaint()
+    }
   }
 
   private updatePhase1StartYsShim(fromIdx: number): void {
@@ -483,8 +528,8 @@ export class PretextCore {
       if (N === 0 || firstDefinedIdx >= N) return
       const relScrollTop = this.scrollPane.scrollTop - baseOffset
       const from = hitTestRange(startYs, firstDefinedIdx, N - 1, relScrollTop)
-      const blockStartLine = this.blocks[from]?.startLine ?? 0
-      const nextStartLine = this.blocks[from + 1]?.startLine ?? blockStartLine + 1
+      const blockStartLine = this.blocks[from]?.lineStart ?? 0
+      const nextStartLine = this.blocks[from + 1]?.lineStart ?? blockStartLine + 1
       const blockLines = Math.max(1, nextStartLine - blockStartLine)
       const blockH = Math.max(1, heights[from] ?? 1)
       const fraction = Math.min(1, Math.max(0, (relScrollTop - (startYs[from] ?? 0)) / blockH))
@@ -499,11 +544,11 @@ export class PretextCore {
 
     let T = 0
     for (let i = 0; i < bs.length; i++) {
-      if (bs[i].startLine <= sourceLine) T = i
+      if (bs[i].lineStart <= sourceLine) T = i
       else break
     }
-    const blockStartLine = bs[T]?.startLine ?? 0
-    const nextStartLine = bs[T + 1]?.startLine ?? blockStartLine + 1
+    const blockStartLine = bs[T]?.lineStart ?? 0
+    const nextStartLine = bs[T + 1]?.lineStart ?? blockStartLine + 1
     const blockLines = Math.max(1, nextStartLine - blockStartLine)
     const f = Math.min(1, Math.max(0, (sourceLine - blockStartLine) / blockLines))
 
@@ -678,7 +723,6 @@ export class PretextCore {
 
     document.body.appendChild(menu)
 
-    // Dismiss listeners
     const dismiss = (e: Event) => {
       if (e instanceof MouseEvent) {
         if (!menu.contains(e.target as Node)) this.removeContextMenu()
@@ -781,7 +825,6 @@ export class PretextCore {
     this.notifySearchState()
   }
 
-  // Markdown is read-only: replace is not supported
   replace(): void {}
   replaceAll(): void {}
 
@@ -853,11 +896,11 @@ export class PretextCore {
 
   private showBlocks(from: number): void {
     if (from >= 0 && from < this.blocks.length) {
-      this.showSourceLine(this.blocks[from].startLine)
+      this.showSourceLine(this.blocks[from].lineStart)
     }
   }
 
-  private updateBlock(idx: number, newBlock: MarkdownBlock): void {
+  private updateBlock(idx: number, newBlock: Block): void {
     const cache = this.cache
     if (!cache) return
     const N = cache.layouts.length
@@ -865,6 +908,7 @@ export class PretextCore {
     const sy = cache.startYs[idx]
     if (isNaN(sy)) return
 
+    this.blocks[idx] = newBlock
     const sl = layoutSingleBlock(this.measureCtx, newBlock, this.canvasWidth, this.opts.fontSize, this.opts.fontFamily)
     cache.layouts[idx] = sl
     const oldH = cache.heights[idx]

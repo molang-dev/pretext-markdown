@@ -1,4 +1,13 @@
-import type { InlineSpan, MarkdownBlock } from './parser'
+import {
+  BlockType,
+  GFMBlockType,
+  MermaidBlockType,
+  FrontMatterBlockType,
+  NodeType,
+  GFMNodeType,
+  type Block,
+  type Node,
+} from 'blockmark'
 
 export type SpanStyle = 'normal' | 'bold' | 'italic' | 'bold-italic' | 'inlinecode'
 
@@ -18,16 +27,18 @@ export type LayoutLine = {
   lh: number
   sourceLine?: number      // code blocks: index of source line in the code text
   sourceColOffset?: number // code blocks: char offset within source line where this visual line starts
+  imageHref?: string       // inline image placeholder lines
+  imageAlt?: string
 }
 
 export type LayoutBlock =
   | { kind: 'heading'; level: 1 | 2 | 3; lines: LayoutLine[]; y0: number; y1: number; underline?: { x: number; y: number; w: number } }
   | { kind: 'paragraph'; lines: LayoutLine[]; y0: number; y1: number }
   | { kind: 'code'; lines: LayoutLine[]; y0: number; y1: number; bgX: number; bgY: number; bgW: number; bgH: number; lang: string }
-  | { kind: 'blockquote'; lines: LayoutLine[]; y0: number; y1: number; barX: number; barY: number; barH: number }
+  | { kind: 'blockquote'; lines: LayoutLine[]; y0: number; y1: number; barX: number; barY: number; barH: number; alertType?: string }
   | { kind: 'list'; ordered: boolean; lines: LayoutLine[]; y0: number; y1: number; bullets: Array<{ text: string; x: number; y: number; lh: number }> }
   | { kind: 'table'; lines: LayoutLine[]; y0: number; y1: number; tableX: number; tableW: number; colXs: number[]; colWidth: number; rowYs: number[]; rowH: number; numCols: number }
-  | { kind: 'image'; lines: LayoutLine[]; y0: number; y1: number; href: string; alt: string; imgX: number; imgY: number; imgW: number; imgH: number }
+  | { kind: 'placeholder'; label: string; y0: number; y1: number }
   | { kind: 'hr'; y: number }
 
 /** Per-section layout. All Y coords are relative to the section top (start from 0). */
@@ -52,13 +63,87 @@ const BULLET_X_OFFSET = 10
 const TABLE_CELL_PAD_H = 8
 const TABLE_CELL_PAD_V = 6
 const IMAGE_PLACEHOLDER_H = 200
+const MERMAID_PLACEHOLDER_H = 48
 
 const HEADING_FONT_SIZE: Record<1 | 2 | 3, number> = { 1: 26, 2: 20, 3: 16 }
 const HEADING_LH: Record<1 | 2 | 3, number> = { 1: 38, 2: 30, 3: 24 }
 const HEADING_TOP_GAP: Record<1 | 2 | 3, number> = { 1: 24, 2: 18, 3: 14 }
 const HEADING_BOT_GAP: Record<1 | 2 | 3, number> = { 1: 12, 2: 10, 3: 8 }
 
-export { PV }
+export { PV, PH }
+
+// Internal type for inline span rendering
+type InlineSpan = { type: 'normal' | 'bold' | 'italic' | 'bold-italic' | 'code'; text: string }
+
+function makeSpan(text: string, bold: boolean, italic: boolean): InlineSpan {
+  const type = bold && italic ? 'bold-italic' : bold ? 'bold' : italic ? 'italic' : 'normal'
+  return { type, text }
+}
+
+function extractSpans(nodes: Node[], bold = false, italic = false): InlineSpan[] {
+  const out: InlineSpan[] = []
+  for (const node of nodes) {
+    const t = node.type
+    if (t === NodeType.Text || t === NodeType.Escape) {
+      out.push(makeSpan(node.text ?? '', bold, italic))
+    } else if (t === NodeType.Strong) {
+      out.push(...extractSpans(node.children ?? [], true, italic))
+    } else if (t === NodeType.Em) {
+      out.push(...extractSpans(node.children ?? [], bold, true))
+    } else if (t === NodeType.Codespan) {
+      out.push({ type: 'code', text: node.text ?? '' })
+    } else if (t === NodeType.Link || t === NodeType.LinkRef) {
+      out.push(...extractSpans(node.children ?? [], bold, italic))
+    } else if (t === NodeType.Br || t === NodeType.HardBr) {
+      out.push(makeSpan(' ', bold, italic))
+    } else if (t === GFMNodeType.Del) {
+      out.push(...extractSpans(node.children ?? [], bold, italic))
+    } else if (t === GFMNodeType.MathInline) {
+      out.push({ type: 'code', text: node.text ?? '' })
+    } else if (t === GFMNodeType.Emoji) {
+      out.push(makeSpan(node.text ?? '', bold, italic))
+    }
+    // NodeType.Image handled separately in paragraph layout
+  }
+  return out
+}
+
+function extractBlockquoteSpans(children: Node[]): InlineSpan[] {
+  const spans: InlineSpan[] = []
+  for (const child of children) {
+    if (child.type === NodeType.Paragraph) {
+      spans.push(...extractSpans(child.children ?? []))
+      spans.push(makeSpan(' ', false, false))
+    } else if (child.type === NodeType.Blockquote || child.type === GFMNodeType.Alert) {
+      spans.push(...extractBlockquoteSpans(child.children ?? []))
+    } else if (child.type === NodeType.Text) {
+      spans.push(makeSpan(child.text ?? '', false, false))
+    }
+    // Skip AlertTitle (112012)
+  }
+  return spans
+}
+
+function collectListItems(
+  node: Node,
+  out: Array<{ spans: InlineSpan[]; depth: number }>,
+  depth: number,
+): void {
+  for (const item of (node.children ?? [])) {
+    if (item.type !== NodeType.ListItem) continue
+    const spans: InlineSpan[] = []
+    const nestedLists: Node[] = []
+    for (const child of (item.children ?? [])) {
+      if (child.type === NodeType.Paragraph) {
+        spans.push(...extractSpans(child.children ?? []))
+      } else if (child.type === NodeType.List) {
+        nestedLists.push(child)
+      }
+    }
+    if (spans.length > 0) out.push({ spans, depth })
+    for (const nested of nestedLists) collectListItems(nested, out, depth + 1)
+  }
+}
 
 function spanFont(style: SpanStyle, size: number, family: string): string {
   switch (style) {
@@ -169,13 +254,61 @@ function wrapSpans(
   return y
 }
 
+function layoutCodeLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x0: number,
+  contentW: number,
+  codeLh: number,
+  lines: LayoutLine[],
+  startY: number,
+): number {
+  const codeLines = text.split('\n')
+  const codeContentW = contentW - CODE_PAD * 2
+  let y = startY
+  ctx.font = `${codeLh / 1.5}px monospace`
+
+  for (let sl = 0; sl < codeLines.length; sl++) {
+    const cl = codeLines[sl]
+    if (cl.length === 0) {
+      lines.push({ runs: [], plainText: '', lineIdx: lines.length, x0, y, lh: codeLh, sourceLine: sl, sourceColOffset: 0 })
+      y += codeLh
+      continue
+    }
+    let charStart = 0
+    while (charStart < cl.length) {
+      let charEnd = charStart
+      let segW = 0
+      while (charEnd < cl.length) {
+        const cw = ctx.measureText(cl[charEnd]).width
+        if (segW + cw > codeContentW && charEnd > charStart) break
+        segW += cw
+        charEnd++
+      }
+      if (charEnd === charStart) charEnd = charStart + 1
+      const segment = cl.slice(charStart, charEnd)
+      const charX: number[] = []
+      let xOff = x0
+      for (const ch of segment) {
+        charX.push(xOff)
+        xOff += ctx.measureText(ch).width
+      }
+      charX.push(xOff)
+      lines.push({ runs: [{ text: segment, style: 'normal', x: x0, charX }], plainText: segment, lineIdx: lines.length, x0, y, lh: codeLh, sourceLine: sl, sourceColOffset: charStart })
+      y += codeLh
+      charStart = charEnd
+    }
+  }
+  return y
+}
+
 /**
- * Layout a single MarkdownBlock. All Y coordinates in the result are relative
- * to the section top (start at 0). lineIdx in LayoutLines is local (0-based).
+ * Layout a single Block. All Y coordinates in the result are relative
+ * to the section top (start at 0).
  */
 export function layoutSingleBlock(
   ctx: CanvasRenderingContext2D,
-  block: MarkdownBlock,
+  block: Block,
   canvasWidth: number,
   fontSize: number,
   fontFamily: string,
@@ -185,111 +318,117 @@ export function layoutSingleBlock(
   const lines: LayoutLine[] = []
   let y = 0
   let layoutBlock: LayoutBlock
+  const md0 = block.markdown?.[0]
 
-  if (block.kind === 'heading') {
-    const fs = HEADING_FONT_SIZE[block.level]
-    const hlh = HEADING_LH[block.level]
-    const topGap = HEADING_TOP_GAP[block.level]
-    const botGap = HEADING_BOT_GAP[block.level]
+  if (block.type === BlockType.Heading) {
+    const level = Math.min(3, block.depth ?? 1) as 1 | 2 | 3
+    const fs = HEADING_FONT_SIZE[level]
+    const hlh = HEADING_LH[level]
+    const topGap = HEADING_TOP_GAP[level]
+    const botGap = HEADING_BOT_GAP[level]
     y += topGap
     const y0 = y
-    y = wrapSpans(ctx, block.spans, PH, contentW, y, hlh, fs, fontFamily, lines)
-    const underline = block.level <= 2 ? { x: PH, y: y + 6, w: contentW } : undefined
+    y = wrapSpans(ctx, extractSpans(md0?.children ?? []), PH, contentW, y, hlh, fs, fontFamily, lines)
+    const underline = level <= 2 ? { x: PH, y: y + 6, w: contentW } : undefined
     y += botGap
     const y1 = y
-    if (block.level <= 2) y += 4
-    layoutBlock = { kind: 'heading', level: block.level, lines, y0, y1, underline }
+    if (level <= 2) y += 4
+    layoutBlock = { kind: 'heading', level, lines, y0, y1, underline }
 
-  } else if (block.kind === 'paragraph') {
+  } else if (block.type === BlockType.Paragraph) {
+    const inlineNodes = md0?.children ?? []
+    const hasImage = inlineNodes.some((n: Node) => n.type === NodeType.Image)
     const y0 = 0
-    y = wrapSpans(ctx, block.spans, PH, contentW, 0, lh, fontSize, fontFamily, lines)
+    if (!hasImage) {
+      y = wrapSpans(ctx, extractSpans(inlineNodes), PH, contentW, 0, lh, fontSize, fontFamily, lines)
+    } else {
+      // Mixed text + inline image placeholders
+      let spanBuffer: Node[] = []
+      const flushText = () => {
+        const filtered = spanBuffer.filter((n: Node) => n.type !== NodeType.Br && n.type !== NodeType.HardBr)
+        const spans = extractSpans(filtered)
+        if (spans.some(s => s.text.trim().length > 0)) {
+          y = wrapSpans(ctx, spans, PH, contentW, y, lh, fontSize, fontFamily, lines)
+        }
+        spanBuffer = []
+      }
+      for (const node of inlineNodes) {
+        if (node.type === NodeType.Image) {
+          flushText()
+          const href = node.text ?? ''
+          const alt = (node.children ?? []).map((c: Node) => c.text ?? '').join('')
+          if (href) {
+            const imgH = IMAGE_PLACEHOLDER_H
+            lines.push({ runs: [], plainText: '', lineIdx: lines.length, x0: PH, y, lh: imgH + 8, imageHref: href, imageAlt: alt })
+            y += imgH + 8
+          }
+        } else {
+          spanBuffer.push(node)
+        }
+      }
+      flushText()
+    }
     y += GAP
     layoutBlock = { kind: 'paragraph', lines, y0, y1: y }
 
-  } else if (block.kind === 'code') {
+  } else if (block.type === BlockType.Code) {
     y += 4
     const bgY = y
     y += CODE_PAD
-    const codeLines = block.text.split('\n')
-    ctx.font = `${fontSize}px ${fontFamily}`
+    const codeText = md0?.text ?? ''
     const codeLh = Math.round(fontSize * 1.5)
-    const codeContentW = contentW - CODE_PAD * 2
-
-    for (let sl = 0; sl < codeLines.length; sl++) {
-      const cl = codeLines[sl]
-      if (cl.length === 0) {
-        lines.push({ runs: [], plainText: '', lineIdx: lines.length, x0: PH + CODE_PAD, y, lh: codeLh, sourceLine: sl, sourceColOffset: 0 })
-        y += codeLh
-        continue
-      }
-      // Wrap source line into visual segments that fit within codeContentW
-      let charStart = 0
-      while (charStart < cl.length) {
-        let charEnd = charStart
-        let segW = 0
-        while (charEnd < cl.length) {
-          const cw = ctx.measureText(cl[charEnd]).width
-          if (segW + cw > codeContentW && charEnd > charStart) break
-          segW += cw
-          charEnd++
-        }
-        if (charEnd === charStart) charEnd = charStart + 1  // always consume at least one char
-        const segment = cl.slice(charStart, charEnd)
-        const charX: number[] = []
-        let xOff = PH + CODE_PAD
-        for (const ch of segment) {
-          charX.push(xOff)
-          xOff += ctx.measureText(ch).width
-        }
-        charX.push(xOff)
-        const runs: LayoutRun[] = [{ text: segment, style: 'normal', x: PH + CODE_PAD, charX }]
-        lines.push({ runs, plainText: segment, lineIdx: lines.length, x0: PH + CODE_PAD, y, lh: codeLh, sourceLine: sl, sourceColOffset: charStart })
-        y += codeLh
-        charStart = charEnd
-      }
-    }
+    const codeX = PH + CODE_PAD
+    ctx.font = `${fontSize}px ${fontFamily}`
+    y = layoutCodeLines(ctx, codeText, codeX, contentW, codeLh, lines, y)
     y += CODE_PAD
     const bgH = y - bgY
     y += GAP
-    layoutBlock = {
-      kind: 'code', lines, y0: bgY, y1: y,
-      bgX: PH, bgY, bgW: contentW, bgH,
-      lang: block.lang,
-    }
+    layoutBlock = { kind: 'code', lines, y0: bgY, y1: y, bgX: PH, bgY, bgW: contentW, bgH, lang: md0?.lang ?? block.meta ?? '' }
 
-  } else if (block.kind === 'blockquote') {
+  } else if (block.type === BlockType.Blockquote) {
     const x0 = PH + BQ_BAR_W + BQ_INDENT
     const bqWidth = contentW - BQ_BAR_W - BQ_INDENT
-    const barY = 0
-    const y0 = 0
-    y = wrapSpans(ctx, block.spans, x0, bqWidth, 0, lh, fontSize, fontFamily, lines)
+    y = wrapSpans(ctx, extractBlockquoteSpans(md0?.children ?? []), x0, bqWidth, 0, lh, fontSize, fontFamily, lines)
     y += GAP
-    layoutBlock = {
-      kind: 'blockquote', lines, y0, y1: y,
-      barX: PH, barY, barH: y - GAP,
-    }
+    layoutBlock = { kind: 'blockquote', lines, y0: 0, y1: y, barX: PH, barY: 0, barH: y - GAP }
 
-  } else if (block.kind === 'list') {
-    const y0 = 0
+  } else if (block.type === GFMBlockType.Alert) {
+    const x0 = PH + BQ_BAR_W + BQ_INDENT
+    const bqWidth = contentW - BQ_BAR_W - BQ_INDENT
+    // Filter out AlertTitle from children, extract remaining as text
+    const alertChildren = (md0?.children ?? []).filter((c: Node) => c.type !== GFMNodeType.AlertTitle)
+    y = wrapSpans(ctx, extractBlockquoteSpans(alertChildren), x0, bqWidth, 0, lh, fontSize, fontFamily, lines)
+    // If empty, still show at least one line height
+    if (lines.length === 0) y += lh
+    y += GAP
+    layoutBlock = { kind: 'blockquote', lines, y0: 0, y1: y, barX: PH, barY: 0, barH: y - GAP, alertType: block.meta ?? '' }
+
+  } else if (block.type === BlockType.List) {
+    const ordered = md0?.ordered === true
+    const items: Array<{ spans: InlineSpan[]; depth: number }> = []
+    if (md0) collectListItems(md0, items, 0)
     const bullets: Array<{ text: string; x: number; y: number; lh: number }> = []
-    for (let i = 0; i < block.items.length; i++) {
-      const { spans, depth } = block.items[i]
+    let orderedIdx = 0
+    for (let i = 0; i < items.length; i++) {
+      const { spans, depth } = items[i]
       const indent = LIST_INDENT + depth * NESTED_INDENT
       const x0 = PH + indent
       const itemWidth = contentW - indent
       const itemStartY = y
       const prevCount = lines.length
       y = wrapSpans(ctx, spans, x0, itemWidth, y, lh, fontSize, fontFamily, lines)
-      const bulletText = block.ordered ? `${i + 1}.` : '•'
+      if (depth === 0) orderedIdx++
+      const bulletText = ordered ? `${orderedIdx}.` : '•'
       const itemLh = lines.length > prevCount ? lines[prevCount].lh : lh
       bullets.push({ text: bulletText, x: PH + BULLET_X_OFFSET + depth * NESTED_INDENT, y: itemStartY, lh: itemLh })
-      if (i < block.items.length - 1) y += 4
+      if (i < items.length - 1) y += 4
     }
     y += GAP
-    layoutBlock = { kind: 'list', ordered: block.ordered, lines, y0, y1: y, bullets }
+    layoutBlock = { kind: 'list', ordered, lines, y0: 0, y1: y, bullets }
 
-  } else if (block.kind === 'table') {
-    const numCols = block.headers.length
+  } else if (block.type === GFMBlockType.Table) {
+    const rows = md0?.children ?? []
+    const numCols = rows[0]?.children?.length ?? 0
     const tableX = PH
     const tableW = contentW
     const colWidth = numCols > 0 ? tableW / numCols : tableW
@@ -298,12 +437,13 @@ export function layoutSingleBlock(
     y += 4
     const y0 = y
     const rowYs: number[] = []
-    const allRows = [block.headers, ...block.rows]
-    for (const row of allRows) {
+    for (const row of rows) {
       rowYs.push(y)
       const textY = y + TABLE_CELL_PAD_V
+      const cells = row.children ?? []
       for (let c = 0; c < numCols; c++) {
-        const spans = row[c] ?? []
+        const cell = cells[c]
+        const spans = extractSpans(cell?.children ?? [])
         const cellX = colXs[c] + TABLE_CELL_PAD_H
         const cellInnerW = colWidth - TABLE_CELL_PAD_H * 2
         const atoms = spansToAtoms(ctx, spans, fontSize, fontFamily)
@@ -315,52 +455,83 @@ export function layoutSingleBlock(
     y += GAP
     layoutBlock = { kind: 'table', lines, y0, y1: y, tableX, tableW, colXs, colWidth, rowYs, rowH, numCols }
 
-  } else if (block.kind === 'image') {
+  } else if (block.type === GFMBlockType.MathBlock) {
+    y += 4
+    const bgY = y
+    y += CODE_PAD
+    const formula = md0?.text ?? block.lines.join('\n')
+    const codeLh = Math.round(fontSize * 1.5)
+    const codeX = PH + CODE_PAD
+    ctx.font = `${fontSize}px ${fontFamily}`
+    y = layoutCodeLines(ctx, formula, codeX, contentW, codeLh, lines, y)
+    y += CODE_PAD
+    const bgH = y - bgY
+    y += GAP
+    layoutBlock = { kind: 'code', lines, y0: bgY, y1: y, bgX: PH, bgY, bgW: contentW, bgH, lang: 'math' }
+
+  } else if (block.type === MermaidBlockType.Diagram) {
     y += 8
     const y0 = y
-    const imgX = PH
-    const imgW = contentW
-    const imgH = IMAGE_PLACEHOLDER_H
-    y += imgH + GAP
-    layoutBlock = { kind: 'image', lines, y0, y1: y, href: block.href, alt: block.alt, imgX, imgY: y0, imgW, imgH }
+    y += MERMAID_PLACEHOLDER_H + GAP
+    layoutBlock = { kind: 'placeholder', label: 'Mermaid Diagram', y0, y1: y }
 
-  } else {
-    // hr
+  } else if (block.type === FrontMatterBlockType.FrontMatter) {
+    // Skip front matter entirely
+    return { layoutBlock: { kind: 'hr', y: 0 }, lines: [], height: 0 }
+
+  } else if (block.type === BlockType.Hr) {
     y += 8
     layoutBlock = { kind: 'hr', y }
     y += 8 + GAP
+
+  } else {
+    // Html, Def, Toc, FootnoteDef — skip
+    return { layoutBlock: { kind: 'hr', y: 0 }, lines: [], height: 0 }
   }
 
   return { layoutBlock, lines, height: y }
 }
 
 /** Fast height estimate for a block that hasn't been laid out yet. */
-export function estimateSectionHeight(block: MarkdownBlock, fontSize: number): number {
+export function estimateSectionHeight(block: Block, fontSize: number): number {
   const lh = Math.round(fontSize * 1.6)
   const codeLh = Math.round(fontSize * 1.5)
-  switch (block.kind) {
-    case 'heading': {
-      const hlh = HEADING_LH[block.level]
-      const extra = block.level <= 2 ? 4 : 0
-      return HEADING_TOP_GAP[block.level] + hlh + HEADING_BOT_GAP[block.level] + extra
-    }
-    case 'code': {
-      // Estimate ~80 chars per visual line as a wrapping heuristic
-      const srcLines = block.text.split('\n')
-      const n = srcLines.reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 80)), 0)
-      return 4 + CODE_PAD + n * codeLh + CODE_PAD + GAP
-    }
-    case 'hr':
-      return 8 + 8 + GAP
-    case 'list':
-      return (lh + 4) * block.items.length - 4 + GAP
-    case 'table':
-      return 4 + (TABLE_CELL_PAD_V * 2 + lh) * (1 + block.rows.length) + GAP
-    case 'image':
-      return 8 + IMAGE_PLACEHOLDER_H + GAP
-    default:
-      return lh + GAP
+
+  if (block.type === BlockType.Heading) {
+    const level = Math.min(3, block.depth ?? 1) as 1 | 2 | 3
+    const extra = level <= 2 ? 4 : 0
+    return HEADING_TOP_GAP[level] + HEADING_LH[level] + HEADING_BOT_GAP[level] + extra
   }
+  if (block.type === BlockType.Code) {
+    const text = block.markdown?.[0]?.text ?? ''
+    const srcLines = text.split('\n')
+    const n = srcLines.reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 80)), 0)
+    return 4 + CODE_PAD + n * codeLh + CODE_PAD + GAP
+  }
+  if (block.type === GFMBlockType.MathBlock) {
+    const text = block.markdown?.[0]?.text ?? block.lines.join('\n')
+    const n = text.split('\n').length
+    return 4 + CODE_PAD + n * codeLh + CODE_PAD + GAP
+  }
+  if (block.type === BlockType.Hr) return 8 + 8 + GAP
+  if (block.type === BlockType.List) {
+    const items: Array<{ spans: unknown; depth: number }> = []
+    const md0 = block.markdown?.[0]
+    if (md0) collectListItems(md0, items as any, 0)
+    return Math.max(lh, (lh + 4) * items.length - 4) + GAP
+  }
+  if (block.type === GFMBlockType.Table) {
+    const rows = block.markdown?.[0]?.children ?? []
+    return 4 + (TABLE_CELL_PAD_V * 2 + lh) * rows.length + GAP
+  }
+  if (block.type === BlockType.Paragraph) {
+    const inlineNodes = block.markdown?.[0]?.children ?? []
+    const imageCount = inlineNodes.filter((n: Node) => n.type === NodeType.Image).length
+    return imageCount > 0 ? imageCount * (IMAGE_PLACEHOLDER_H + 8) + lh + GAP : lh + GAP
+  }
+  if (block.type === MermaidBlockType.Diagram) return 8 + MERMAID_PLACEHOLDER_H + GAP
+  if (block.type === FrontMatterBlockType.FrontMatter) return 0
+  return lh + GAP
 }
 
 /**
@@ -424,7 +595,7 @@ export function extractSelectedText(
 ): string {
   const [start, end] = compareSLC(a, b) <= 0 ? [a, b] : [b, a]
   const segs: string[] = []
-  const joiners: string[] = []  // joiner[i] is placed before segs[i+1]
+  const joiners: string[] = []
   for (let si = start.sectionIdx; si <= end.sectionIdx; si++) {
     const sec = sections[si]
     if (!sec) continue
@@ -433,8 +604,6 @@ export function extractSelectedText(
     const toL = si === end.sectionIdx ? end.line : slines.length - 1
     const fromC = si === start.sectionIdx ? start.col : 0
     const toC = si === end.sectionIdx ? end.col : (slines[toL]?.plainText.length ?? 0)
-    // Visual wrap continuation: sourceColOffset > 0 means this line continues the previous
-    // source line inside a code block — no real newline should be inserted.
     const sep = (l: number) => ((slines[l]?.sourceColOffset ?? 0) > 0 ? '' : '\n')
     if (fromL === toL) {
       if (segs.length > 0) joiners.push(sep(fromL))

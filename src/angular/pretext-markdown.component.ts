@@ -10,7 +10,7 @@ import {
 } from '@angular/core'
 import { PretextCore } from '../core/PretextCore'
 import type { PretextBinding } from '../core/binding'
-import type { MarkdownBlock } from '../core/parser'
+import type { Block } from 'blockmark'
 import type { SearchState, SearchActions } from '../core/search'
 import { SearchBarComponent } from './search-bar.component'
 
@@ -89,7 +89,7 @@ export class PretextMarkdownComponent implements AfterViewInit, OnDestroy, OnCha
     this.core?.handle.showBlocks(from)
   }
 
-  updateBlock(idx: number, newBlock: MarkdownBlock): void {
+  updateBlock(idx: number, newBlock: Block): void {
     this.core?.handle.updateBlock(idx, newBlock)
   }
 

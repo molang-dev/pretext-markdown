@@ -13,6 +13,19 @@
 - **Real-time sync**: `bm.changed(isEnd)` drives preview updates — the preview re-renders only when blockmark signals a completed parse batch.
 - **Minimal diff via `applyUpdate`**: finds the shortest changed region (common prefix + suffix) and calls `bm.update()` with only the delta, avoiding full re-parses inside blockmark on each keystroke.
 
+## Blockmark-native block types; progressive layout via `changed`
+
+- **Removed `parser.ts`**: `MarkdownBlock` wrapper deleted entirely. `layout.ts` imports `Block`, `Node`, `BlockType`, `GFMBlockType`, `NodeType`, `GFMNodeType`, `MermaidBlockType`, `FrontMatterBlockType` directly from `blockmark`.
+- **Span extraction moved to `layout.ts`**: `extractSpans`, `extractBlockquoteSpans`, `collectListItems` live as internal helpers — not exported, not re-wrapped.
+- **New block types rendered on canvas**:
+  - `GFMBlockType.MathBlock` → code-style box, label `lang: 'math'`
+  - `GFMBlockType.Alert` → blockquote bar colored by `block.meta` (`note`/`tip`/`important`/`warning`/`caution`)
+  - `MermaidBlockType.Diagram` → placeholder box with label
+  - `FrontMatterBlockType.FrontMatter` → skipped (zero height)
+- **Inline images**: paragraphs with `NodeType.Image` nodes render image placeholders inline (special `LayoutLine` with `imageHref`); no pre-splitting needed.
+- **Progressive layout via `changed`**: `startLayout()` creates a `BlockMaker` with `changed` callback. Cache is initialized on first batch, extended as new blocks arrive. Phase-1 layout restarts for newly arrived blocks; the `requestIdleCallback` loop provides the progressive repaint cadence.
+- **Consumer `plugins` option** (`BlockMakerPlugin[]`): consumers pass configured plugins (e.g. `blockMakerMermaid({ mermaid })`) via `PretextCoreOptions.plugins`. Core always adds GFM, Math, FrontMatter.
+
 ## Keyboard shortcut focus scoping
 
 - **Ctrl+F scoped to component focus**: the search bar shortcut only fires when the pretext-markdown canvas area has focus; other components (e.g. `<textarea>`) handle their own Ctrl+F uninterrupted.

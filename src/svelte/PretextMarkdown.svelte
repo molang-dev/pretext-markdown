@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte'
   import { PretextCore } from '../core/PretextCore'
   import type { PretextBinding } from '../core/binding'
-  import type { MarkdownBlock } from '../core/parser'
+  import type { Block } from 'blockmark'
   import type { SearchState, SearchActions } from '../core/search'
   import SearchBar from './SearchBar.svelte'
   import '../styles/pretext-markdown.css'
@@ -25,7 +25,7 @@
   export function showBlocks(from: number): void {
     core?.handle.showBlocks(from)
   }
-  export function updateBlock(idx: number, newBlock: MarkdownBlock): void {
+  export function updateBlock(idx: number, newBlock: Block): void {
     core?.handle.updateBlock(idx, newBlock)
   }
   export function openSearch(query?: string): void {

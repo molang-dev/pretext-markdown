@@ -1,4 +1,5 @@
 import type { SectionLayout, LayoutLine, LayoutRun, SpanStyle, SectionLineCol } from './layout'
+import { PH } from './layout'
 import type { MdSearchMatch } from './search'
 import 'canvas-img'
 
@@ -11,6 +12,13 @@ const HEADING_FG = '#e8e8e8'
 const CODE_BG = '#2a2a2a'
 const CODE_FG = '#d4d4d4'
 const BQ_BAR = '#4a9eff'
+const ALERT_COLORS: Record<string, string> = {
+  note: '#4a9eff',
+  tip: '#3fb950',
+  important: '#a371f7',
+  warning: '#d29922',
+  caution: '#f85149',
+}
 const BQ_FG = '#9ca3af'
 const HR_COLOR = 'rgba(255,255,255,0.12)'
 const SELECTION_BG = '#264f78'
@@ -118,8 +126,27 @@ function renderSectionBlock(
   }
 
   if (block.kind === 'blockquote') {
-    ctx.fillStyle = BQ_BAR
+    const barColor = block.alertType
+      ? (ALERT_COLORS[block.alertType.toLowerCase()] ?? BQ_BAR)
+      : BQ_BAR
+    ctx.fillStyle = barColor
     ctx.fillRect(block.barX, block.barY + dy, 3, block.barH)
+  }
+
+  if (block.kind === 'placeholder') {
+    const drawY = block.y0 + dy
+    const drawH = block.y1 - block.y0 - 8
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(PH, drawY, w - PH * 2, drawH)
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'
+    ctx.font = `12px sans-serif`
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'center'
+    ctx.fillText(block.label, w / 2, drawY + drawH / 2)
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    return
   }
 
   if (block.kind === 'heading' && block.underline) {
@@ -137,16 +164,6 @@ function renderSectionBlock(
       const textY = b.y + dy + Math.floor((b.lh - fontSize) / 2)
       ctx.fillText(b.text, b.x, textY)
     }
-  }
-
-  if (block.kind === 'image') {
-    const { imgX, imgY, imgW, imgH, href } = block
-    const drawY = imgY + dy
-    ctx.fillStyle = 'rgba(255,255,255,0.04)'
-    ctx.fillRect(imgX, drawY, imgW, imgH)
-    // ctx.drawImageCORS(href, imgX * dpr, drawY * dpr, imgW * dpr, imgH * dpr)
-    ctx.drawImageCORS(href, imgX, drawY, imgW, imgH)
-    return
   }
 
   if (block.kind === 'table') {
@@ -214,6 +231,14 @@ function renderSectionBlock(
           ctx.fillRect(sx, ly, ex - sx, line.lh)
         }
       }
+    }
+
+    if (line.imageHref) {
+      const imgH = line.lh - 8
+      ctx.fillStyle = 'rgba(255,255,255,0.04)'
+      ctx.fillRect(PH, ly, w - PH * 2, imgH)
+      ctx.drawImageCORS(line.imageHref, PH, ly, w - PH * 2, imgH)
+      continue
     }
 
     const textY = ly + Math.floor((line.lh - blockFontSize) / 2)
